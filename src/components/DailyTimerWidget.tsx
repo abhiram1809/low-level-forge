@@ -2,14 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
+  Clock,
+  EyeOff,
   Flame,
   Pause,
   Play,
   Trophy,
-  Clock,
 } from 'lucide-react';
 import type { DailyActivity, UserStats } from '@shared/types';
+import { CoachAvatar } from './CoachAvatar';
 import { formatMMSS } from './trackTheme';
+
+const IDLE_PAUSE_SECONDS = 120; // 2 minutes with zero mouse/click/key/scroll activity
+const IDLE_WARN_SECONDS = 90;
+
+type AutoPauseReason = 'tab' | 'blur' | 'idle' | null;
 
 interface DailyTimerWidgetProps {
   stats: UserStats;
@@ -84,8 +91,11 @@ export function DailyTimerWidget({
   const [running, setRunning] = useState(false);
   const [localPendingSeconds, setLocalPendingSeconds] = useState(0);
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [pauseReason, setPauseReason] = useState<AutoPauseReason>(null);
+  const [idleSeconds, setIdleSeconds] = useState(0);
 
   const pendingRef = useRef(0);
+  const lastActivityRef = useRef(Date.now());
   const problemIdRef = useRef<string | undefined>(activeProblemId);
   const flushRef = useRef(onFlushTick);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -130,10 +140,71 @@ export function DailyTimerWidget({
     };
   }, [popoverOpen]);
 
-  // Local 1s tick + 15s backend flush
+  // Track user activity + auto-pause immediately on tab switch / window blur or after 2m inactivity
   useEffect(() => {
-    if (!running) return;
+    if (!running) {
+      setIdleSeconds(0);
+      return;
+    }
+
+    lastActivityRef.current = Date.now();
+    setIdleSeconds(0);
+
+    const markActive = () => {
+      lastActivityRef.current = Date.now();
+    };
+
+    const autoPause = (reason: Exclude<AutoPauseReason, null>) => {
+      setRunning(false);
+      setPauseReason(reason);
+      setIdleSeconds(0);
+      const secs = pendingRef.current;
+      if (secs > 0) {
+        pendingRef.current = 0;
+        setLocalPendingSeconds(0);
+        flushRef.current(secs, problemIdRef.current);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        autoPause('tab');
+      }
+    };
+
+    const handleBlur = () => {
+      autoPause('blur');
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'mousemove',
+      'mousedown',
+      'click',
+      'pointerdown',
+      'keydown',
+      'wheel',
+      'touchstart',
+    ];
+    for (const ev of activityEvents) {
+      window.addEventListener(ev, markActive, { passive: true });
+    }
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleBlur);
+
+    // Local 1s tick + 15s backend flush + inactivity guard
     const id = window.setInterval(() => {
+      if (document.hidden || !document.hasFocus()) {
+        autoPause(document.hidden ? 'tab' : 'blur');
+        return;
+      }
+
+      const idle = Math.floor((Date.now() - lastActivityRef.current) / 1000);
+      setIdleSeconds(idle);
+      if (idle >= IDLE_PAUSE_SECONDS) {
+        autoPause('idle');
+        return;
+      }
+
       pendingRef.current += 1;
       setLocalPendingSeconds(pendingRef.current);
       if (pendingRef.current >= 15) {
@@ -143,7 +214,15 @@ export function DailyTimerWidget({
         flushRef.current(secs, problemIdRef.current);
       }
     }, 1000);
-    return () => window.clearInterval(id);
+
+    return () => {
+      window.clearInterval(id);
+      for (const ev of activityEvents) {
+        window.removeEventListener(ev, markActive);
+      }
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleBlur);
+    };
   }, [running]);
 
   // Flush on unmount / tab close
@@ -177,11 +256,29 @@ export function DailyTimerWidget({
   const toggleRunning = () => {
     if (running) {
       setRunning(false);
+      setPauseReason(null);
       flushPending();
     } else {
+      lastActivityRef.current = Date.now();
+      setIdleSeconds(0);
+      setPauseReason(null);
       setRunning(true);
     }
   };
+
+  const pauseReasonLabel =
+    pauseReason === 'tab'
+      ? 'Tab switched'
+      : pauseReason === 'blur'
+        ? 'Window left'
+        : pauseReason === 'idle'
+          ? 'No activity (2m)'
+          : null;
+
+  const idleCountdown =
+    running && idleSeconds >= IDLE_WARN_SECONDS
+      ? Math.max(0, IDLE_PAUSE_SECONDS - idleSeconds)
+      : null;
 
   const displaySeconds = stats.todaySeconds + localPendingSeconds;
   const goalMinutes = stats.dailyGoalMinutes || 30;
@@ -281,25 +378,49 @@ export function DailyTimerWidget({
           onClick={toggleRunning}
           className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition ${
             running
-              ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-              : goalMet
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
-                : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+              ? idleCountdown !== null
+                ? 'border-rose-500/50 bg-rose-500/20 text-rose-200 animate-pulse'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+              : pauseReason
+                ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                : goalMet
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
           }`}
-          title={running ? 'Pause focus session & flush time' : 'Start 30m daily focus timer'}
+          title={
+            running
+              ? 'Pause focus session & flush time (auto-pauses on tab switch or 2m inactivity)'
+              : pauseReasonLabel
+                ? `Auto-paused (${pauseReasonLabel}) — click to resume Focus Mode`
+                : 'Start 30m daily focus timer'
+          }
         >
           {running ? (
             <>
               <Pause className="h-3 w-3 fill-current" />
-              <span className="hidden md:inline">Pause</span>
+              <span className="hidden md:inline">
+                {idleCountdown !== null ? `Idle ${idleCountdown}s` : 'Pause'}
+              </span>
             </>
           ) : (
             <>
               <Play className="h-3 w-3 fill-current" />
-              <span className="hidden md:inline">Focus</span>
+              <span className="hidden md:inline">
+                {pauseReason ? 'Resume' : 'Focus'}
+              </span>
             </>
           )}
         </button>
+
+        {pauseReasonLabel && !running && (
+          <span
+            title={`Focus Mode auto-paused: ${pauseReasonLabel}`}
+            className="hidden items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-amber-300 xl:inline-flex"
+          >
+            <EyeOff className="h-2.5 w-2.5" />
+            {pauseReasonLabel}
+          </span>
+        )}
 
         {/* Expand heatmap trigger */}
         <button
@@ -317,19 +438,22 @@ export function DailyTimerWidget({
       {/* Expandable discipline popover */}
       {popoverOpen && (
         <div className="absolute right-0 top-[calc(100%+10px)] z-50 w-80 rounded-2xl border border-slate-700/80 bg-[#0b101b]/95 p-4 shadow-2xl shadow-black/70 backdrop-blur-xl">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Daily Discipline Engine
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                {goalMet
-                  ? 'Goal locked in. Coach stands down today.'
-                  : `${Math.max(0, Math.ceil((goalSeconds - displaySeconds) / 60))}m remaining to lock today.`}
-              </p>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <CoachAvatar mood={goalMet ? 'calm' : 'brutal'} size={36} className="shrink-0" />
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Daily Discipline Engine
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {goalMet
+                    ? 'Goal locked in. Coach Luna stands down.'
+                    : `${Math.max(0, Math.ceil((goalSeconds - displaySeconds) / 60))}m remaining to lock today.`}
+                </p>
+              </div>
             </div>
             <span
-              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+              className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                 goalMet
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                   : 'border-rose-500/35 bg-rose-500/10 text-rose-300'
@@ -338,6 +462,22 @@ export function DailyTimerWidget({
               {goalMet ? 'Locked In' : 'Armed'}
             </span>
           </div>
+
+          {pauseReasonLabel && !running && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200">
+              <span className="inline-flex items-center gap-1.5">
+                <EyeOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                Auto-paused ({pauseReasonLabel})
+              </span>
+              <button
+                type="button"
+                onClick={toggleRunning}
+                className="rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+              >
+                Resume
+              </button>
+            </div>
+          )}
 
           <div className="mb-3.5 grid grid-cols-3 gap-2">
             <div className="rounded-xl border border-slate-800/80 bg-slate-900/60 p-2.5">
@@ -383,7 +523,7 @@ export function DailyTimerWidget({
           />
 
           <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-[10px] text-slate-500">
-            <span>Auto-syncs every 15s while running</span>
+            <span>Auto-pauses on tab switch or 2m idle</span>
             {localPendingSeconds > 0 && (
               <span className="font-mono text-cyan-400">+{localPendingSeconds}s buffered</span>
             )}

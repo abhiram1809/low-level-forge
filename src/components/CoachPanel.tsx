@@ -24,6 +24,7 @@ import type {
 } from '@shared/types';
 import type { CoachConfigUpdate, HealthResponse } from '@/lib/api';
 import { ActivityHeatmap } from './DailyTimerWidget';
+import { CoachAvatar, type CoachMood } from './CoachAvatar';
 import { formatTimestamp } from './trackTheme';
 
 interface CoachPanelProps {
@@ -197,25 +198,37 @@ export function CoachPanel({
     }
   };
 
+  const nowHour = new Date().getHours();
+  const nowMin = new Date().getMinutes();
+  const isPastEscalationTime = nowHour > 22 || (nowHour === 22 && nowMin >= 30);
+  const coachMood: CoachMood = stats.todayGoalMet
+    ? 'calm'
+    : stats.todayProblemsCompleted === 0 && isPastEscalationTime
+      ? 'furious'
+      : intensity === 'brutal'
+        ? 'brutal'
+        : 'strict';
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-rose-300">
-            <Bot className="h-3 w-3" />
-            Codex gpt-6-luna + Telegram Accountability
+        <div className="flex items-start gap-4">
+          <div className="shrink-0 drop-shadow-[0_0_20px_rgba(244,63,94,0.28)]">
+            <CoachAvatar mood={coachMood} size={64} />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-50">
-            Strict Coach HQ
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Automated laptop daemon that checks your daily 30-minute practice log, generates sharp check-ins with{' '}
-            <code className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-cyan-300">
-              {codexModel || 'gpt-6-luna'}
-            </code>
-            , and sends interactive Telegram polls until you lock in.
-          </p>
+          <div>
+            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-rose-300">
+              <Bot className="h-3 w-3" />
+              Coach Luna ({codexModel || 'gpt-6-luna'}) · 12 PM · 9 PM · 10:30 PM Fury
+            </div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-50">
+              Strict Coach HQ
+            </h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Automated laptop daemon that checks your daily practice at <strong className="text-slate-200">12:00 PM</strong> (with &ldquo;Later today&rdquo; deferral) and <strong className="text-slate-200">9:00 PM</strong>, plus a furious <strong className="text-rose-300">10:30 PM</strong> escalation if 0 problems are submitted.
+            </p>
+          </div>
         </div>
 
         <button
@@ -650,12 +663,10 @@ export function CoachPanel({
             {/* Telegram Header Bar */}
             <div className="flex items-center justify-between border-b border-slate-800/80 bg-[#17212b] px-4 py-3">
               <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-rose-500 to-amber-500 font-mono text-xs font-extrabold text-white shadow-md">
-                  LF
-                </div>
+                <CoachAvatar mood={coachMood} size={38} className="shrink-0" />
                 <div>
                   <div className="text-xs font-bold text-slate-100">
-                    Low-Level Forge Coach
+                    Coach Luna
                   </div>
                   <div className="text-[10px] text-sky-400">
                     bot · {activePreview?.generatedBy ?? codexModel ?? 'gpt-6-luna'}

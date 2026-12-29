@@ -37,6 +37,7 @@ import { ProblemWorkspace } from '@/components/ProblemWorkspace';
 import { Lab3DExplorer } from '@/components/Lab3DExplorer';
 import { CoachPanel } from '@/components/CoachPanel';
 import { CustomProblemModal } from '@/components/CustomProblemModal';
+import { CoachAvatar } from '@/components/CoachAvatar';
 import { ForgeLogo } from '@/components/ForgeLogo';
 
 type NavTab = 'dag' | 'workbench' | 'lab3d' | 'coach';
@@ -469,17 +470,23 @@ export function App() {
                       : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
                   }`}
                 >
-                  <Icon
-                    className={`h-3.5 w-3.5 ${
-                      active
-                        ? item.id === 'lab3d'
-                          ? 'text-cyan-400'
-                          : item.id === 'coach'
-                            ? 'text-rose-400'
+                  {item.id === 'coach' ? (
+                    <CoachAvatar
+                      mood={stats.todayGoalMet ? 'calm' : 'brutal'}
+                      size={18}
+                      className="shrink-0"
+                    />
+                  ) : (
+                    <Icon
+                      className={`h-3.5 w-3.5 ${
+                        active
+                          ? item.id === 'lab3d'
+                            ? 'text-cyan-400'
                             : 'text-emerald-400'
-                        : ''
-                    }`}
-                  />
+                          : ''
+                      }`}
+                    />
+                  )}
                   <span className="hidden md:inline">{item.label}</span>
                   <span className="md:hidden">{item.shortLabel}</span>
                   {item.badge && (
