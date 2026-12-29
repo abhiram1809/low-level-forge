@@ -19,6 +19,7 @@ import {
   Play,
   RotateCcw,
   Save,
+  Send,
   Sigma,
   Sparkles,
   Terminal,
@@ -57,6 +58,11 @@ interface ProblemWorkspaceProps {
     payload: { code?: string; status?: ProblemProgress['status']; notes?: string }
   ) => Promise<void>;
   onRunCode: (problemId: string, code: string) => Promise<CodeRunResult>;
+  onSubmitCode: (
+    problemId: string,
+    code: string,
+    forceComplete?: boolean
+  ) => Promise<CodeRunResult>;
 }
 
 type LeftTab = 'brief' | '3d' | 'socratic' | 'notes';
@@ -70,6 +76,7 @@ export function ProblemWorkspace({
   onSelectProblem,
   onSaveProgress,
   onRunCode,
+  onSubmitCode,
 }: ProblemWorkspaceProps) {
   const entry = progress[problem.id];
   const initialCode = entry?.lastCode ?? problem.starterCode;
@@ -83,6 +90,7 @@ export function ProblemWorkspace({
   const [solutionCopied, setSolutionCopied] = useState(false);
   const [revealedHints, setRevealedHints] = useState(0);
   const [running, setRunning] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [runResult, setRunResult] = useState<CodeRunResult | null>(null);
   const [consoleOpen, setConsoleOpen] = useState(true);
   const [consoleTab, setConsoleTab] = useState<'checks' | 'output'>('checks');
@@ -237,6 +245,41 @@ export function ProblemWorkspace({
       });
     } finally {
       setRunning(false);
+    }
+  };
+
+  const handleSubmit = async (forceComplete = false) => {
+    const codeToSubmit = code;
+    setSubmitting(true);
+    setConsoleOpen(true);
+    setConsoleTab('checks');
+    try {
+      const res = await onSubmitCode(problem.id, codeToSubmit, forceComplete);
+      lastSavedCodeRef.current = codeToSubmit;
+      setSaveState('saved');
+      setRunResult(res);
+    } catch (err) {
+      setRunResult({
+        passed: false,
+        executionMode:
+          problem.language === 'cuda'
+            ? 'cuda-semantic-verifier'
+            : problem.language === 'cpp'
+              ? 'cpp-gpp-local'
+              : 'python-local',
+        stdout: '',
+        stderr: err instanceof Error ? err.message : 'Submission failed.',
+        durationMs: 0,
+        checks: [
+          {
+            name: 'Submit Error',
+            passed: false,
+            detail: err instanceof Error ? err.message : 'Could not submit solution.',
+          },
+        ],
+      });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -833,19 +876,34 @@ export function ProblemWorkspace({
               <button
                 type="button"
                 onClick={handleRun}
-                disabled={running || showSolution}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-50"
-                title="Shortcut: Cmd/Ctrl + Enter"
+                disabled={running || submitting || showSolution}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/15 px-3 py-1 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                title="Run / Simulate & Verify (Shortcut: Cmd/Ctrl + Enter)"
               >
                 {running ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Play className="h-3 w-3 fill-current" />
                 )}
-                <span>{running ? 'Running…' : 'Run & Verify'}</span>
-                <kbd className="hidden rounded bg-emerald-950/80 px-1 py-0.2 font-mono text-[9px] text-emerald-300 md:inline">
+                <span>{running ? 'Verifying…' : 'Run & Verify'}</span>
+                <kbd className="hidden rounded bg-cyan-950/80 px-1 py-0.2 font-mono text-[9px] text-cyan-300 md:inline">
                   ⌘↵
                 </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleSubmit(false)}
+                disabled={running || submitting || showSolution}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-500/25 px-3 py-1 text-xs font-bold text-emerald-50 shadow-[0_0_16px_rgba(16,185,129,0.2)] transition hover:bg-emerald-500/35 disabled:opacity-50"
+                title="Verify & submit solution to backend"
+              >
+                {submitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3 w-3" />
+                )}
+                <span>{submitting ? 'Submitting…' : 'Submit'}</span>
               </button>
             </div>
           </div>
@@ -981,10 +1039,16 @@ export function ProblemWorkspace({
 
             {consoleOpen && (
               <div className="flex-1 overflow-y-auto p-3.5">
-                {running ? (
+                {running || submitting ? (
                   <div className="flex h-full items-center justify-center gap-2 text-xs text-cyan-300">
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Running checks via local verifier…</span>
+                    <span>
+                      {submitting
+                        ? 'Submitting & verifying solution…'
+                        : problem.language === 'cuda' || problem.track === 'triton'
+                          ? 'Simulating & semantically verifying kernel (AMD/no-nvcc mode)…'
+                          : 'Running checks via local verifier…'}
+                    </span>
                   </div>
                 ) : !runResult ? (
                   <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center text-xs text-slate-500">
@@ -1014,6 +1078,23 @@ export function ProblemWorkspace({
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Mark Problem Completed
+                        </button>
+                      </div>
+                    )}
+
+                    {!runResult.passed && !isCompleted && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/20 px-3.5 py-2">
+                        <span className="text-[11px] text-amber-200">
+                          On AMD / no-CUDA hardware and confident your solution is right?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleSubmit(true)}
+                          disabled={submitting}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30"
+                        >
+                          <Send className="h-3 w-3" />
+                          Submit Anyway &amp; Mark Complete
                         </button>
                       </div>
                     )}

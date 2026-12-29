@@ -154,7 +154,13 @@ export interface CoachLogEntry {
 
 export interface CodeRunResult {
   passed: boolean;
-  executionMode: 'python-local' | 'cpp-gpp-local' | 'cuda-static-analyzer' | 'triton-static-analyzer';
+  executionMode:
+    | 'python-local'
+    | 'cpp-gpp-local'
+    | 'cuda-static-analyzer'
+    | 'triton-static-analyzer'
+    | 'cuda-semantic-verifier'
+    | 'triton-semantic-verifier';
   stdout: string;
   stderr: string;
   durationMs: number;

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SemanticKernelVerification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["passed", "summary", "simulatedTrace", "checks", "optimizationTips"],
+  "properties": {
+    "passed": {
+      "type": "boolean",
+      "description": "True if the user's kernel and launch logic are functionally correct (even if they kept TODO comments or wrote equivalent logic in a different style than the reference)."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 400
+    },
+    "simulatedTrace": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 900,
+      "description": "Concise simulated trace over concrete edge cases (e.g., n=0, n=1, n=256, n=257) showing grid/block dims, thread index calculation, bounds behavior, and output correctness."
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "passed", "detail"],
+        "properties": {
+          "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+          "passed": { "type": "boolean" },
+          "detail": { "type": "string", "minLength": 3, "maxLength": 240 }
+        }
+      }
+    },
+    "optimizationTips": {
+      "type": "array",
+      "maxItems": 3,
+      "items": { "type": "string", "maxLength": 200 }
+    }
+  }
+}

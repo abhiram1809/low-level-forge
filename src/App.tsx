@@ -217,7 +217,7 @@ export function App() {
         if (res.passed) {
           pushToast('success', `Verification passed in ${res.durationMs}ms!`);
         } else {
-          pushToast('info', 'Verification finished — review failing checks below.');
+          pushToast('info', 'Verification finished — review checks or submit directly.');
         }
         return res;
       } catch (err) {
@@ -229,6 +229,43 @@ export function App() {
         }
         throw err;
       }
+    },
+    [isOffline, problems, pushToast]
+  );
+
+  const handleSubmitCode = useCallback(
+    async (
+      problemId: string,
+      code: string,
+      forceComplete = false
+    ): Promise<CodeRunResult> => {
+      const prob = problems.find((p) => p.id === problemId);
+      const title = prob?.title ?? 'Problem';
+      if (isOffline) {
+        const local = saveLocalProgress(problemId, { code, status: 'completed' });
+        setProgress((prev) => ({ ...prev, [problemId]: local.progress }));
+        setStats(local.stats);
+        pushToast('success', `Submitted "${title}" (saved locally).`);
+        return {
+          passed: true,
+          executionMode:
+            prob?.language === 'cuda' ? 'cuda-semantic-verifier' : 'python-local',
+          stdout: 'Submitted offline and marked completed.',
+          stderr: '',
+          durationMs: 1,
+          checks: [{ name: 'Submitted', passed: true, detail: 'Saved locally.' }],
+        };
+      }
+
+      const res = await api.submitProblem(problemId, code, forceComplete);
+      setProgress((prev) => ({ ...prev, [problemId]: res.progress }));
+      setStats(res.stats);
+      if (res.progress.status === 'completed') {
+        pushToast('success', `Submitted & locked in: ${title} completed!`);
+      } else {
+        pushToast('info', 'Submission checked — see feedback below (or Submit Anyway).');
+      }
+      return res.runResult;
     },
     [isOffline, problems, pushToast]
   );
@@ -512,6 +549,7 @@ export function App() {
             onSelectProblem={handleSelectProblem}
             onSaveProgress={handleSaveProgress}
             onRunCode={handleRunCode}
+            onSubmitCode={handleSubmitCode}
           />
         )}
 

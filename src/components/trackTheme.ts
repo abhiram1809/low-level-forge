@@ -164,6 +164,10 @@ export function getExecutionModeLabel(mode: string): string {
       return 'CUDA Static Analyzer';
     case 'triton-static-analyzer':
       return 'Triton Analyzer';
+    case 'cuda-semantic-verifier':
+      return 'CUDA Sim + Semantic Verifier';
+    case 'triton-semantic-verifier':
+      return 'Triton Sim + Semantic Verifier';
     default:
       return mode;
   }

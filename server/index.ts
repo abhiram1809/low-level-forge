@@ -191,6 +191,60 @@ app.post('/api/problem/:problemId/run', async (req, res) => {
   res.json(result);
 });
 
+app.post('/api/problem/:problemId/submit', async (req, res) => {
+  const problem = getProblemById(req.params.problemId, getCustomProblems());
+  if (!problem) {
+    res.status(404).json({ error: 'Problem not found' });
+    return;
+  }
+  const code = typeof req.body?.code === 'string' ? req.body.code : '';
+  const forceComplete = Boolean(req.body?.forceComplete);
+
+  const runResult = forceComplete
+    ? {
+        passed: true,
+        executionMode:
+          problem.language === 'cuda'
+            ? ('cuda-semantic-verifier' as const)
+            : problem.language === 'cpp'
+              ? ('cpp-gpp-local' as const)
+              : problem.track === 'triton'
+                ? ('triton-semantic-verifier' as const)
+                : ('python-local' as const),
+        stdout: 'Submitted directly and marked completed (self-verified on non-CUDA hardware).',
+        stderr: '',
+        durationMs: 1,
+        checks: [
+          {
+            name: 'Direct Submission',
+            passed: true,
+            detail: 'Solution saved to local SQLite database and marked completed.',
+          },
+        ],
+      }
+    : await runProblemCode(code, problem);
+
+  const prev = getProgressById(problem.id);
+  const nextStatus =
+    forceComplete || runResult.passed
+      ? 'completed'
+      : prev.status === 'completed'
+        ? 'completed'
+        : 'in_progress';
+
+  const progress = updateProblemProgress(problem.id, {
+    code,
+    status: nextStatus,
+    incrementAttempts: true,
+  });
+
+  res.json({
+    progress,
+    stats: getUserStats(),
+    runResult,
+  });
+});
+
 app.post('/api/problem/:problemId/socratic', async (req, res) => {
   const problem = getProblemById(req.params.problemId, getCustomProblems());
   if (!problem) {

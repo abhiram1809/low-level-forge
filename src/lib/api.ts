@@ -295,10 +295,51 @@ export const api = {
   },
 
   async runProblem(problemId: string, code: string): Promise<CodeRunResult> {
-    return fetchJson<CodeRunResult>(`/api/problem/${encodeURIComponent(problemId)}/run`, {
-      method: 'POST',
-      body: JSON.stringify({ code }),
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45_000);
+    try {
+      const res = await fetch(`/api/problem/${encodeURIComponent(problemId)}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => res.statusText);
+        throw new ApiError(text || `HTTP ${res.status}`, res.status);
+      }
+      return (await res.json()) as CodeRunResult;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  },
+
+  async submitProblem(
+    problemId: string,
+    code: string,
+    forceComplete = false
+  ): Promise<{ progress: ProblemProgress; stats: UserStats; runResult: CodeRunResult }> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45_000);
+    try {
+      const res = await fetch(`/api/problem/${encodeURIComponent(problemId)}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, forceComplete }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => res.statusText);
+        throw new ApiError(text || `HTTP ${res.status}`, res.status);
+      }
+      return (await res.json()) as {
+        progress: ProblemProgress;
+        stats: UserStats;
+        runResult: CodeRunResult;
+      };
+    } finally {
+      window.clearTimeout(timer);
+    }
   },
 
   async socraticTurn(

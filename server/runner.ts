@@ -1,12 +1,147 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { CodeRunResult, ProblemDefinition } from '../shared/types.ts';
+import { getCoachConfig } from './db.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+const VERIFY_SCHEMA_PATH = path.join(__dirname, 'verify-schema.json');
 
 const execFileAsync = promisify(execFile);
 const RUN_TIMEOUT_MS = 5000;
+
+function stripComments(code: string, isPython: boolean): string {
+  if (isPython) {
+    return code.replace(/#[^\n]*/g, '');
+  }
+  return code
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+}
+
+function invokeSemanticVerifier(
+  code: string,
+  problem: ProblemDefinition,
+  mode: 'cuda-semantic-verifier' | 'triton-semantic-verifier'
+): Promise<{
+  passed: boolean;
+  summary: string;
+  simulatedTrace: string;
+  checks: CodeRunResult['checks'];
+  optimizationTips: string[];
+}> {
+  return new Promise((resolve, reject) => {
+    const cfg = getCoachConfig();
+    const model = cfg.codexModel || 'gpt-6-luna';
+    const codexBin = process.env.CODEX_BIN || 'codex';
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llf-verify-'));
+    const outFile = path.join(tmpDir, 'out.json');
+
+    const prompt = [
+      `You are a strict GPU kernel simulator & semantic code verifier for Low-Level Forge (running on an AMD/CPU laptop without nvcc/CUDA hardware).`,
+      `Evaluate whether the learner's submission is FUNCTIONALLY CORRECT for the problem below.`,
+      ``,
+      `IMPORTANT FAIRNESS RULES:`,
+      `- Judge SEMANTIC correctness, NOT stylistic match to the reference solution.`,
+      `- Ignore leftover "// TODO" or "# TODO" comments if the learner actually implemented the logic below them.`,
+      `- Equivalent valid implementations MUST PASS! For example:`,
+      `  * Computing idx via intermediate vars (int block = blockIdx.x; int idx = block*threads + thread;) is 100% equivalent to blockIdx.x * blockDim.x + threadIdx.x.`,
+      `  * Guarding via "if (idx >= n) return;" is 100% equivalent to "if (idx < n) { ... }".`,
+      `  * Computing ceiling division via "n % threads == 0 ? n/threads : n/threads + 1" is 100% equivalent to "(n + threads - 1) / threads" for n > 0.`,
+      `- FAIL ONLY if there is an actual bug, missing required operation, race condition (e.g. missing __syncthreads()), out-of-bounds memory access, unimplemented placeholder body, or syntax error.`,
+      `- Put minor style/perf improvements (like avoiding modulo or handling n < 0) into optimizationTips WITHOUT failing functionally correct code (unless the spec explicitly requires it).`,
+      ``,
+      `Problem: ${problem.title} [${problem.track.toUpperCase()} · ${problem.language}]`,
+      `Specification:\n${problem.problemStatement}`,
+      ``,
+      `Expected Criteria:\n${problem.testCases.map((t, i) => `${i + 1}. ${t.name}: ${t.description}`).join('\n')}`,
+      ``,
+      `Reference Solution (for semantic comparison only — do not require exact syntax match):\n\`\`\`\n${problem.referenceSolution}\n\`\`\``,
+      ``,
+      `Learner Submission:\n\`\`\`\n${code}\n\`\`\``,
+      ``,
+      `Mentally simulate the learner's kernel over edge cases (e.g. n=0, n=1, n=256, n=257, non-tile-multiples), verify every requirement, and return ONLY valid JSON matching the schema.`,
+    ].join('\n');
+
+    const args = [
+      'exec',
+      '-m',
+      model,
+      '--ephemeral',
+      '--skip-git-repo-check',
+      '-s',
+      'read-only',
+      '--output-schema',
+      VERIFY_SCHEMA_PATH,
+      '-o',
+      outFile,
+      '-',
+    ];
+
+    const child = spawn(codexBin, args, {
+      cwd: PROJECT_ROOT,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        PATH: `${process.env.PATH || ''}:${path.join(os.homedir(), '.npm-global', 'bin')}:/usr/local/bin:/usr/bin`,
+      },
+    });
+
+    let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        child.kill('SIGTERM');
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+        reject(new Error(`${mode} timed out`));
+      }
+    }, 35_000);
+
+    child.stderr.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      reject(err);
+    });
+
+    child.on('close', (exitCode) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        if (exitCode !== 0) {
+          throw new Error(`codex exited ${exitCode}: ${stderr.trim().slice(0, 200)}`);
+        }
+        const parsed = JSON.parse(fs.readFileSync(outFile, 'utf8').trim());
+        resolve({
+          passed: Boolean(parsed.passed),
+          summary: String(parsed.summary || ''),
+          simulatedTrace: String(parsed.simulatedTrace || ''),
+          checks: Array.isArray(parsed.checks) ? parsed.checks : [],
+          optimizationTips: Array.isArray(parsed.optimizationTips) ? parsed.optimizationTips : [],
+        });
+      } catch (err) {
+        reject(err);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    child.stdin.write(prompt);
+    child.stdin.end();
+  });
+}
 
 function hasCommand(cmd: string): Promise<boolean> {
   return execFileAsync('which', [cmd], { timeout: 2000 })
@@ -108,6 +243,12 @@ function evaluatePatternTestCases(
   code: string,
   problem: ProblemDefinition
 ): CodeRunResult['checks'] {
+  const isPython = problem.language === 'python';
+  const stripped = stripComments(code, isPython);
+  const starterStripped = stripComments(problem.starterCode, isPython).replace(/\s+/g, '');
+  const userSubstantiallyModified =
+    stripped.replace(/\s+/g, '') !== starterStripped && stripped.trim().length > 25;
+
   const checks: CodeRunResult['checks'] = [];
 
   for (const tc of problem.testCases) {
@@ -126,13 +267,15 @@ function evaluatePatternTestCases(
     }
 
     for (const pattern of tc.forbiddenPatterns ?? []) {
+      // Don't fail just because the learner kept TODO comments when real code was written
+      const targetCode = /TODO/i.test(pattern) && userSubstantiallyModified ? stripped : code;
       try {
         const re = new RegExp(pattern, 'm');
-        if (re.test(code)) {
+        if (re.test(targetCode)) {
           forbiddenFound.push(pattern);
         }
       } catch {
-        if (code.includes(pattern)) forbiddenFound.push(pattern);
+        if (targetCode.includes(pattern)) forbiddenFound.push(pattern);
       }
     }
 
@@ -182,6 +325,30 @@ async function runPythonStaticAnalysis(
     syntaxErr = (e.stderr || e.message || 'Python syntax error').trim();
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  if (syntaxOk) {
+    try {
+      const sem = await invokeSemanticVerifier(code, problem, 'triton-semantic-verifier');
+      const checks: CodeRunResult['checks'] = [
+        { name: 'Python syntax (py_compile)', passed: true, detail: 'Valid Python syntax.' },
+        ...sem.checks,
+      ];
+      const tipsBlock =
+        sem.optimizationTips.length > 0
+          ? `\n\nPerformance / Edge-Case Notes:\n${sem.optimizationTips.map((t) => `• ${t}`).join('\n')}`
+          : '';
+      return {
+        passed: sem.passed && checks.every((c) => c.passed),
+        executionMode: 'triton-semantic-verifier',
+        stdout: `${reason}\n\n[Simulated Kernel Trace]\n${sem.simulatedTrace}\n\nSummary: ${sem.summary}${tipsBlock}`,
+        stderr: '',
+        durationMs: Date.now() - startMs,
+        checks,
+      };
+    } catch {
+      // Fall through to static analyzer
+    }
   }
 
   const checks: CodeRunResult['checks'] = [
@@ -343,6 +510,32 @@ async function runCudaStaticAnalysis(
   }
 
   const balance = checkBalancedDelimiters(code);
+
+  // When nvcc isn't available locally (e.g. AMD/CPU laptop), run semantic simulation verifier via Codex GPT-6 Luna
+  if (!nvccAvailable && balance.ok) {
+    try {
+      const sem = await invokeSemanticVerifier(code, problem, 'cuda-semantic-verifier');
+      const checks: CodeRunResult['checks'] = [
+        { name: 'Delimiter & syntax balance', passed: true, detail: balance.detail },
+        ...sem.checks,
+      ];
+      const tipsBlock =
+        sem.optimizationTips.length > 0
+          ? `\n\nGPU Architect Notes:\n${sem.optimizationTips.map((t) => `• ${t}`).join('\n')}`
+          : '';
+      return {
+        passed: sem.passed && checks.every((c) => c.passed),
+        executionMode: 'cuda-semantic-verifier',
+        stdout: `No local nvcc (AMD/CPU mode) — ran semantic CUDA kernel simulator.\n\n[Simulated Execution Trace]\n${sem.simulatedTrace}\n\nSummary: ${sem.summary}${tipsBlock}`,
+        stderr: '',
+        durationMs: Date.now() - startMs,
+        checks,
+      };
+    } catch {
+      // Fall back to pattern checks below
+    }
+  }
+
   const patternChecks = evaluatePatternTestCases(code, problem);
 
   const checks: CodeRunResult['checks'] = [
