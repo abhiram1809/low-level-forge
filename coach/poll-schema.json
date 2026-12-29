@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StrictCoachTelegramPoll",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "headline",
+    "roastMessage",
+    "pollQuestion",
+    "pollOptions",
+    "recommendedProblemIds"
+  ],
+  "properties": {
+    "headline": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 140,
+      "description": "Short punchy callout header referencing today's missed goal."
+    },
+    "roastMessage": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 900,
+      "description": "Uncompromising strict-coach roast pushing the user to lock in on CUDA/Triton/Quant/HFT today."
+    },
+    "pollQuestion": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 300,
+      "description": "Telegram poll question (max 300 characters)."
+    },
+    "pollOptions": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 5,
+      "items": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 100
+      },
+      "description": "Telegram poll options (3-5 items, each max 100 characters). Include 3 concrete unlocked problems and 1 blunt shame option."
+    },
+    "recommendedProblemIds": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 80
+      },
+      "description": "Exact problem IDs from the provided unlocked list corresponding to the poll options in order."
+    }
+  }
+}
