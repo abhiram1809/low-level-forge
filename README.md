@@ -4,7 +4,7 @@
 
 # Low-Level Forge
 
-An interactive daily practice workbench for building deep low-level engineering mastery across **CUDA**, **Triton**, **PyTorch Internals**, **Mathematical Foundations**, **Quant Research**, and **HFT Systems** — complete with **embedded interactive parameter-driven learning animations**, **8 interactive Three.js 3D visualizers**, a **syntax-highlighted code editor (Monokai default + 5 themes)**, **KaTeX mathematical derivations**, a **30-minute daily discipline tracker**, and a **headless Codex (`gpt-6-luna`) Telegram strict coach** that polls you whenever your laptop is running and you haven't practiced today.
+An interactive daily practice workbench for building deep low-level engineering mastery across **CUDA**, **Triton**, **PyTorch Internals**, **Mathematical Foundations**, **Quant Research**, and **HFT Systems** — complete with a **Jane Street Socratic Tutor section on every problem (0–5 mastery skill map, diagnostic probes, devil's advocate & spaced review)**, **embedded interactive parameter-driven learning animations**, **8 interactive Three.js 3D visualizers**, a **syntax-highlighted code editor (Monokai default + 5 themes)**, **KaTeX mathematical derivations**, a **30-minute daily discipline tracker**, and a **headless Codex (`gpt-6-luna`) Telegram strict coach** (2 alerts/day with "Later today" deferral on Alert #1).
 
 ---
 
@@ -55,9 +55,23 @@ Every problem links to an interactive 3D visualizer with OrbitControls, animatio
 
 ---
 
+## Jane Street Socratic Tutor (Built Into Every Problem)
+
+Translated from Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills) maieutic pedagogy, every single one of the **19 built-in problems** (plus synthesized blueprints for custom problems) includes a dedicated **Socratic Tutor** tab (`266` domain-specific probes total):
+
+- **Diagnostic Placement (0–5):** 4 probing questions (one at a time, zero lecturing) establish your baseline per subskill.
+- **Unicode Skill Map (`█`/`░`):** Live 0–5 progress map (`0 unaware` → `4 independent` → `5 teach it / edge cases`), toggleable between `4/5` and `5/5` target mastery.
+- **Strict Maieutic Loop:** Never spoon-feeds or flatters — asks narrower contradiction probes when wrong, plays devil's advocate when right, requires 2+ independent checks per level-up, interleaves unannounced spaced reviews (dropping a level on failure), and unlocks a **Final Mixed Assessment** once all subskills reach target.
+- **Built-In Commands:** `show progress`, `harder`, `easier`, `just tell me` (single-question reveal + immediate re-test), `save state`, `resume from:`, plus an optional **Grill my code** switch to critique your live editor kernel via headless Codex `gpt-6-luna` (with full offline structured fallback).
+
+---
+
 ## Headless Codex (`gpt-6-luna`) Strict Telegram Coach
 
-Whenever your laptop runs and you haven't logged **>= 30 minutes** or **completed a problem** today, `coach/strict_coach.mjs` checks `data/forge.db`, invokes headless `codex exec -m gpt-6-luna --output-schema coach/poll-schema.json`, and sends a ruthless motivational callout + an interactive Telegram poll listing your actual next unlocked problems.
+Whenever your laptop runs and you haven't logged **>= 30 minutes** or **completed a problem** today, `coach/strict_coach.mjs` checks `data/forge.db`, invokes headless `codex exec -m gpt-6-luna --output-schema coach/poll-schema.json`, and sends up to **2 alerts per day**:
+
+- **Alert 1/2:** Includes a `"Later today — remind me in 4h (Alert #2)"` poll option (and accepts `/later` or `later 2h` replies in Telegram) so you can defer to later **today** (never pushed to tomorrow).
+- **Alert 2/2 (Final Call):** Removes the snooze option and calls you out if you deferred earlier today.
 
 ### 1. Configure Telegram Credentials
 Either edit `.env` directly:
@@ -66,6 +80,9 @@ TELEGRAM_BOT_TOKEN=123456:ABC-your-bot-token
 TELEGRAM_CHAT_ID=your-chat-id
 CODEX_MODEL=gpt-6-luna
 COACH_MIN_DAILY_MINUTES=30
+COACH_MAX_DAILY_ALERTS=2
+COACH_COOLDOWN_HOURS=6
+COACH_SNOOZE_HOURS=4
 ```
 Or configure them inside the **Strict Coach HQ** tab in the web UI.
 
@@ -85,7 +102,7 @@ Preview the unit files and crontab fallback:
 ```bash
 ./coach/install-scheduler.sh --print-only
 ```
-Install and enable the persistent systemd user timer (`OnBootSec=3min`, `09:30 / 13:30 / 18:30 / 21:30`, `OnUnitActiveSec=3h`, `Persistent=true`):
+Install and enable the persistent systemd user timer (`OnBootSec=3min`, checks every 30m with `Persistent=true`, enforcing max 2 alerts/day + snooze-until-later-today):
 ```bash
 ./coach/install-scheduler.sh --install
 ```

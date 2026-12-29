@@ -5,7 +5,11 @@ import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { CURRICULUM, getProblemById } from '../shared/curriculum.ts';
-import type { ProblemDefinition, ProblemProgress } from '../shared/types.ts';
+import type {
+  ProblemDefinition,
+  ProblemProgress,
+  SocraticTurnRequest,
+} from '../shared/types.ts';
 import {
   deleteCustomProblem,
   getActiveCommitment,
@@ -21,6 +25,7 @@ import {
   updateProblemProgress,
 } from './db.ts';
 import { detectToolAvailability, runProblemCode } from './runner.ts';
+import { handleSocraticTurn } from './socratic.ts';
 
 // @ts-expect-error ESM coach script without declaration file
 import { runStrictCoach, syncTelegramVotes } from '../coach/strict_coach.mjs';
@@ -184,6 +189,25 @@ app.post('/api/problem/:problemId/run', async (req, res) => {
   });
 
   res.json(result);
+});
+
+app.post('/api/problem/:problemId/socratic', async (req, res) => {
+  const problem = getProblemById(req.params.problemId, getCustomProblems());
+  if (!problem) {
+    res.status(404).json({ error: 'Problem not found' });
+    return;
+  }
+  try {
+    const body = req.body as SocraticTurnRequest;
+    const result = await handleSocraticTurn(problem, {
+      ...body,
+      problemId: problem.id,
+    });
+    res.json(result);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ error: msg });
+  }
 });
 
 app.get('/api/coach/status', (_req, res) => {

@@ -164,3 +164,109 @@ export interface CodeRunResult {
     detail: string;
   }>;
 }
+
+// ============================================================================
+// Jane Street Socratic Tutor Types (Maieutic Mastery & 0-5 Skill Map)
+// ============================================================================
+
+export type SocraticPhase =
+  | 'idle'
+  | 'diagnostic'
+  | 'loop'
+  | 'review'
+  | 'final_assessment'
+  | 'mastered';
+
+export type SocraticQuestionKind =
+  | 'diagnostic'
+  | 'predict'
+  | 'explain_why'
+  | 'find_flaw'
+  | 'apply'
+  | 'devils_advocate'
+  | 'spaced_review'
+  | 'final_integrative';
+
+export interface SocraticProbe {
+  id: string;
+  kind: SocraticQuestionKind;
+  question: string;
+  /** Keywords / core conceptual anchors expected in a strong answer */
+  expectedConcepts: string[];
+  /** Narrower follow-up question that exposes contradiction without spoon-feeding */
+  contradictionProbe: string;
+  /** Devil's advocate pushback to test conviction even when right */
+  devilsAdvocateFollowup: string;
+  /** Direct concise explanation revealed ONLY on 'just tell me' or after 2-3 failed attempts */
+  directExplanation: string;
+  /** Re-test question from a different angle after a direct reveal */
+  retestQuestion: string;
+}
+
+export interface SocraticSubskillSpec {
+  id: string;
+  name: string;
+  shortGoal: string;
+  diagnosticProbe: SocraticProbe;
+  drills: SocraticProbe[];
+}
+
+export interface SocraticProblemBlueprint {
+  problemId: string;
+  topicTitle: string;
+  coreMentalModel: string;
+  subskills: SocraticSubskillSpec[];
+  finalAssessment: SocraticProbe[];
+}
+
+export interface SocraticSubskillState {
+  id: string;
+  name: string;
+  level: number; // 0..5 per Jane Street scale
+  checksPassed: number; // requires 2+ independent checks to advance
+  lastTestedTurn: number;
+}
+
+export interface SocraticMessage {
+  id: string;
+  role: 'tutor' | 'user' | 'system';
+  content: string;
+  timestamp: string;
+  verdict?:
+    | 'diagnostic'
+    | 'correct'
+    | 'devils_advocate'
+    | 'partial'
+    | 'wrong'
+    | 'revealed'
+    | 'review_fail'
+    | 'mastered'
+    | 'command';
+  subskillId?: string;
+}
+
+export interface SocraticTurnRequest {
+  problemId: string;
+  userMessage: string;
+  phase: SocraticPhase;
+  targetLevel: 4 | 5;
+  difficultyBias: 'easier' | 'normal' | 'harder';
+  activeSubskillId: string | null;
+  failedAttemptsOnCurrent: number;
+  subskills: SocraticSubskillState[];
+  history: Array<{ role: 'tutor' | 'user'; content: string }>;
+  userCode?: string;
+  misconceptions: string[];
+}
+
+export interface SocraticTurnResponse {
+  tutorReply: string;
+  verdict: NonNullable<SocraticMessage['verdict']>;
+  nextPhase: SocraticPhase;
+  activeSubskillId: string | null;
+  levelUpdates: Array<{ subskillId: string; newLevel: number; deltaChecksPassed?: number }>;
+  failedAttemptsOnCurrent: number;
+  misconceptionNote: string | null;
+  engine: 'codex-gpt-6-luna' | 'structured-socratic';
+}
+

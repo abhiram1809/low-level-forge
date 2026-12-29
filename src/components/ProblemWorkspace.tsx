@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   GitBranch,
+  GraduationCap,
   Lightbulb,
   Loader2,
   Play,
@@ -35,6 +36,7 @@ import {
 } from './editorThemes';
 import { InteractiveLearningAnim } from './InteractiveLearningAnim';
 import { MathBlock } from './MathBlock';
+import { SocraticTutorPanel } from './SocraticTutorPanel';
 import {
   DIFFICULTY_META,
   TRACK_STYLES,
@@ -57,7 +59,7 @@ interface ProblemWorkspaceProps {
   onRunCode: (problemId: string, code: string) => Promise<CodeRunResult>;
 }
 
-type LeftTab = 'brief' | '3d' | 'notes';
+type LeftTab = 'brief' | '3d' | 'socratic' | 'notes';
 
 export function ProblemWorkspace({
   problem,
@@ -372,6 +374,7 @@ export function ProblemWorkspace({
               [
                 { id: 'brief', label: 'Brief & Math', icon: BookOpen },
                 { id: '3d', label: '3D Lab', icon: Box },
+                { id: 'socratic', label: 'Socratic Tutor', icon: GraduationCap },
                 { id: 'notes', label: 'Graph & Notes', icon: GitBranch },
               ] as const
             ).map((tab) => {
@@ -390,7 +393,13 @@ export function ProblemWorkspace({
                 >
                   <Icon
                     className={`h-3.5 w-3.5 ${
-                      active && tab.id === '3d' ? 'text-cyan-400' : active ? st.text : ''
+                      active && tab.id === '3d'
+                        ? 'text-cyan-400'
+                        : active && tab.id === 'socratic'
+                          ? 'text-amber-400'
+                          : active
+                            ? st.text
+                            : ''
                     }`}
                   />
                   <span>{tab.label}</span>
@@ -442,6 +451,28 @@ export function ProblemWorkspace({
                   problem={problem}
                   onOpen3DLab={() => setLeftTab('3d')}
                 />
+
+                {/* Jane Street Socratic Tutor Quick-Launch Card */}
+                <button
+                  type="button"
+                  onClick={() => setLeftTab('socratic')}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-950/15 p-3.5 text-left transition hover:border-amber-400/60 hover:bg-amber-950/30"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/35 bg-amber-500/15 text-amber-300">
+                      <GraduationCap className="h-4.5 w-4.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-amber-200">
+                        Jane Street Socratic Tutor — 0→5 Mastery Drill
+                      </div>
+                      <div className="truncate text-[11px] text-slate-400">
+                        Diagnostic placement, one question at a time, devil&apos;s advocate &amp; spaced review — no spoon-feeding.
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-amber-400" />
+                </button>
 
                 {/* KaTeX Math Equations */}
                 {problem.mathFormulas.length > 0 && (
@@ -603,6 +634,14 @@ export function ProblemWorkspace({
                   </div>
                 )}
               </div>
+            )}
+
+            {leftTab === 'socratic' && (
+              <SocraticTutorPanel
+                problem={problem}
+                editorCode={code}
+                isOffline={isOffline}
+              />
             )}
 
             {leftTab === 'notes' && (

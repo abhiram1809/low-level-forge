@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "JaneStreetSocraticTurn",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tutorReply",
+    "verdict",
+    "nextPhase",
+    "activeSubskillId",
+    "levelUpdates",
+    "failedAttemptsOnCurrent",
+    "misconceptionNote"
+  ],
+  "properties": {
+    "tutorReply": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 1400,
+      "description": "Strict Jane Street Socratic tutor response. Must end immediately after ONE targeted question (unless nextPhase is 'mastered'). Never flatter, never spoon-feed."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "diagnostic",
+        "correct",
+        "devils_advocate",
+        "partial",
+        "wrong",
+        "revealed",
+        "review_fail",
+        "mastered",
+        "command"
+      ]
+    },
+    "nextPhase": {
+      "type": "string",
+      "enum": ["diagnostic", "loop", "review", "final_assessment", "mastered"]
+    },
+    "activeSubskillId": {
+      "type": ["string", "null"]
+    },
+    "levelUpdates": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subskillId", "newLevel", "deltaChecksPassed"],
+        "properties": {
+          "subskillId": { "type": "string" },
+          "newLevel": { "type": "integer", "minimum": 0, "maximum": 5 },
+          "deltaChecksPassed": { "type": "integer", "minimum": -2, "maximum": 2 }
+        }
+      }
+    },
+    "failedAttemptsOnCurrent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5
+    },
+    "misconceptionNote": {
+      "type": ["string", "null"],
+      "maxLength": 220
+    }
+  }
+}

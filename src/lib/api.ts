@@ -6,6 +6,8 @@ import type {
   DailyActivity,
   ProblemDefinition,
   ProblemProgress,
+  SocraticTurnRequest,
+  SocraticTurnResponse,
   UserStats,
 } from '@shared/types';
 import { CURRICULUM } from '@shared/curriculum';
@@ -297,6 +299,29 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ code }),
     });
+  },
+
+  async socraticTurn(
+    problemId: string,
+    payload: SocraticTurnRequest
+  ): Promise<SocraticTurnResponse> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45_000);
+    try {
+      const res = await fetch(`/api/problem/${encodeURIComponent(problemId)}/socratic`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => res.statusText);
+        throw new ApiError(text || `HTTP ${res.status}`, res.status);
+      }
+      return (await res.json()) as SocraticTurnResponse;
+    } finally {
+      window.clearTimeout(timer);
+    }
   },
 
   async getCoachStatus(): Promise<CoachStatusResponse> {
