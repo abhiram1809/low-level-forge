@@ -1,4 +1,6 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { buildCoachAvatar3DAstra } from './coachAvatar3D';
 
 export type CoachMood = 'calm' | 'strict' | 'brutal' | 'furious';
 
@@ -7,6 +9,13 @@ interface CoachAvatarProps {
   size?: number;
   className?: string;
 }
+
+const MOOD_RING_CLASS: Record<CoachMood, string> = {
+  calm: 'ring-emerald-400/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]',
+  strict: 'ring-amber-400/55 shadow-[0_0_20px_rgba(245,158,11,0.28)]',
+  brutal: 'ring-rose-500/55 shadow-[0_0_22px_rgba(244,63,94,0.3)]',
+  furious: 'ring-orange-500/70 shadow-[0_0_26px_rgba(255,45,85,0.42)]',
+};
 
 const MOOD_PALETTE: Record<
   CoachMood,
@@ -63,11 +72,15 @@ const MOOD_PALETTE: Record<
   },
 };
 
-export function CoachAvatar({
-  mood = 'brutal',
-  size = 44,
+function CoachAvatarSvgFallback({
+  mood,
+  size,
   className = '',
-}: CoachAvatarProps) {
+}: {
+  mood: CoachMood;
+  size: number;
+  className?: string;
+}) {
   const uid = useId().replace(/:/g, '');
   const p = MOOD_PALETTE[mood];
   const bgId = `coach-bg-${uid}`;
@@ -99,76 +112,140 @@ export function CoachAvatar({
           <stop offset="100%" stopColor={p.visorEnd} />
         </linearGradient>
       </defs>
-
-      {/* Outer medallion */}
       <circle cx="40" cy="40" r="37" fill={`url(#${bgId})`} stroke={`url(#${ringId})`} strokeWidth="2.6" />
-
-      {/* Fury sparks for 10:30 PM escalation mode */}
-      {mood === 'furious' && (
-        <g stroke="#fde047" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M13 18L19 22L15 26" />
-          <path d="M67 18L61 22L65 26" />
-        </g>
-      )}
-
-      {/* Tactical shoulders & collar */}
-      <path
-        d="M16 70C20 58 29 54 40 54C51 54 60 58 64 70"
-        fill="#0f172a"
-        stroke="#334155"
-        strokeWidth="1.8"
-      />
-      <path
-        d="M31 55L40 62L49 55"
-        stroke={p.ringStart}
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      {/* Helmet silhouette */}
-      <path
-        d="M22 36C22 23 30 16 40 16C50 16 58 23 58 36V44C58 51 51 56 40 56C29 56 22 51 22 44V36Z"
-        fill="#111827"
-        stroke="#475569"
-        strokeWidth="1.8"
-      />
-
-      {/* Crescent Luna emblem */}
-      <path
-        d="M43 21.3C40.5 21.3 38.7 23.1 38.7 25.3C38.7 27.5 40.5 29.3 43 29.3C41.2 29.7 39.2 29.3 37.8 28C36 26.3 36 23.6 37.8 21.9C39.2 20.6 41.2 20.5 43 21.3Z"
-        fill={p.crest}
-      />
-
-      {/* Tactical headset ear pods */}
-      <rect x="17" y="33" width="5" height="12" rx="2.5" fill="#1e293b" stroke={p.ringStart} strokeWidth="1.4" />
-      <rect x="58" y="33" width="5" height="12" rx="2.5" fill="#1e293b" stroke={p.ringStart} strokeWidth="1.4" />
-
-      {/* Visor */}
-      {mood === 'calm' ? (
-        <>
-          <rect x="25" y="35.5" width="30" height="8.5" rx="4" fill={`url(#${visorId})`} />
-          <circle cx="33.5" cy="39.8" r="2" fill={p.eye} />
-          <circle cx="46.5" cy="39.8" r="2" fill={p.eye} />
-        </>
-      ) : (
-        <>
-          <path
-            d={
-              mood === 'furious'
-                ? 'M24 33.5L36.5 38.5H43.5L56 33.5L53.5 43.5L43 44.5H37L26.5 43.5L24 33.5Z'
-                : 'M25 35L36 38H44L55 35L53 43L43 44.5H37L27 43L25 35Z'
-            }
-            fill={`url(#${visorId})`}
-          />
-          <path d="M28.8 38.4L36 40.3L35.2 41.9L28.6 40.4Z" fill={p.eye} />
-          <path d="M51.2 38.4L44 40.3L44.8 41.9L51.4 40.4Z" fill={p.eye} />
-        </>
-      )}
-
-      {/* Coach comms mic boom */}
-      <path d="M21 44C23 49 29 51 35 50.5" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="36" cy="50.5" r="2" fill={p.ringStart} />
+      <path d="M16 70C20 58 29 54 40 54C51 54 60 58 64 70" fill="#0f172a" stroke="#334155" strokeWidth="1.8" />
+      <path d="M22 36C22 23 30 16 40 16C50 16 58 23 58 36V44C58 51 51 56 40 56C29 56 22 51 22 44V36Z" fill="#111827" stroke="#475569" strokeWidth="1.8" />
+      <path d="M43 21.3C40.5 21.3 38.7 23.1 38.7 25.3C38.7 27.5 40.5 29.3 43 29.3C41.2 29.7 39.2 29.3 37.8 28C36 26.3 36 23.6 37.8 21.9C39.2 20.6 41.2 20.5 43 21.3Z" fill={p.crest} />
+      <path d="M25 35L36 38H44L55 35L53 43L43 44.5H37L27 43L25 35Z" fill={`url(#${visorId})`} />
+      <path d="M28.8 38.4L36 40.3L35.2 41.9L28.6 40.4Z" fill={p.eye} />
+      <path d="M51.2 38.4L44 40.3L44.8 41.9L51.4 40.4Z" fill={p.eye} />
     </svg>
+  );
+}
+
+/**
+ * Interactive 3D Three.js Coach Luna Avatar (winning Codex Astra sculpt).
+ * Renders a live animated WebGL 3D character with cursor tracking for portraits >= 32px,
+ * and falls back cleanly to a lightweight vector badge for tiny icons or non-WebGL browsers.
+ */
+export function CoachAvatar({
+  mood = 'brutal',
+  size = 44,
+  className = '',
+}: CoachAvatarProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const moodRef = useRef<CoachMood>(mood);
+  const [webglFailed, setWebglFailed] = useState(false);
+
+  useEffect(() => {
+    moodRef.current = mood;
+  }, [mood]);
+
+  const use3D = size >= 32 && !webglFailed;
+
+  useEffect(() => {
+    if (!use3D) return;
+    const host = hostRef.current;
+    if (!host) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'default',
+      });
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(size, size, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.setClearColor(0x070b14, 1);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
+    host.innerHTML = '';
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+    camera.position.set(0, 0.15, 4.1);
+    camera.lookAt(0, 0.05, 0);
+
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 1.1);
+    const key = new THREE.DirectionalLight(0xffffff, 1.9);
+    key.position.set(3, 4, 5);
+    const rim = new THREE.DirectionalLight(0x93c5fd, 1.1);
+    rim.position.set(-3, 2, -3);
+    scene.add(hemi, key, rim);
+
+    const avatar = buildCoachAvatar3DAstra(moodRef.current);
+    scene.add(avatar.group);
+
+    const pointer = { x: 0, y: 0 };
+    const handlePointerMove = (e: PointerEvent) => {
+      const rect = host.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = (e.clientX - cx) / Math.max(180, window.innerWidth * 0.35);
+      const dy = -(e.clientY - cy) / Math.max(180, window.innerHeight * 0.35);
+      pointer.x = Math.max(-1, Math.min(1, dx));
+      pointer.y = Math.max(-1, Math.min(1, dy));
+    };
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+
+    let isVisible = true;
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries[0]?.isIntersecting ?? true;
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    observer?.observe(host);
+
+    const start = performance.now();
+    let rafId = 0;
+
+    const renderLoop = (now: number) => {
+      rafId = window.requestAnimationFrame(renderLoop);
+      if (!isVisible || document.hidden) return;
+      const elapsed = (now - start) / 1000;
+      avatar.update(elapsed, moodRef.current, pointer);
+      renderer.render(scene, camera);
+    };
+    rafId = window.requestAnimationFrame(renderLoop);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('pointermove', handlePointerMove);
+      avatar.dispose();
+      scene.remove(avatar.group);
+      renderer.dispose();
+      if (renderer.domElement.parentNode === host) {
+        host.removeChild(renderer.domElement);
+      }
+    };
+  }, [size, use3D]);
+
+  if (!use3D) {
+    return <CoachAvatarSvgFallback mood={mood} size={size} className={className} />;
+  }
+
+  return (
+    <div
+      ref={hostRef}
+      style={{ width: size, height: size }}
+      aria-label={`Coach Luna 3D avatar (${mood})`}
+      className={`overflow-hidden rounded-full bg-[#070b14] ring-1 ${MOOD_RING_CLASS[mood]} ${className}`}
+    />
   );
 }

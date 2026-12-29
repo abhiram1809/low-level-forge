@@ -214,8 +214,8 @@ export function CoachPanel({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-start gap-4">
-          <div className="shrink-0 drop-shadow-[0_0_20px_rgba(244,63,94,0.28)]">
-            <CoachAvatar mood={coachMood} size={64} />
+          <div className="shrink-0">
+            <CoachAvatar mood={coachMood} size={80} />
           </div>
           <div>
             <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-rose-300">
@@ -663,7 +663,7 @@ export function CoachPanel({
             {/* Telegram Header Bar */}
             <div className="flex items-center justify-between border-b border-slate-800/80 bg-[#17212b] px-4 py-3">
               <div className="flex items-center gap-3">
-                <CoachAvatar mood={coachMood} size={38} className="shrink-0" />
+                <CoachAvatar mood={coachMood} size={42} className="shrink-0" />
                 <div>
                   <div className="text-xs font-bold text-slate-100">
                     Coach Luna
