@@ -23,20 +23,24 @@ ExecStart=${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs
 "
 
 TIMER_CONTENT="[Unit]
-Description=Check Low-Level Forge Strict Coach (max 2 Telegram alerts/day + snooze-for-later-today support)
+Description=Low-Level Forge Luna Coach (12:00 PM + 9:00 PM daily alerts + 10:30 PM no-submission fury escalation)
 
 [Timer]
 OnBootSec=3min
-OnCalendar=*-*-* *:00,30:00
+OnCalendar=*-*-* 12:00:00
+OnCalendar=*-*-* 21:00:00
+OnCalendar=*-*-* 22:30:00
+OnCalendar=*-*-* *:30:00
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 "
 
-CRON_FALLBACK="# Fallback crontab entries (crontab -e) — script enforces max 2 alerts/day + later-today snooze:
+CRON_FALLBACK="# Fallback crontab entries (crontab -e) — 12:00 PM Alert #1, 9:00 PM Alert #2, 10:30 PM Fury Escalation:
 @reboot sleep 180 && PATH=${NPM_GLOBAL_BIN}:/usr/local/bin:/usr/bin ${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs >> ${PROJECT_ROOT}/data/coach.log 2>&1
-*/30 * * * * PATH=${NPM_GLOBAL_BIN}:/usr/local/bin:/usr/bin ${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs >> ${PROJECT_ROOT}/data/coach.log 2>&1
+0 12,21 * * * PATH=${NPM_GLOBAL_BIN}:/usr/local/bin:/usr/bin ${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs >> ${PROJECT_ROOT}/data/coach.log 2>&1
+30 22 * * * PATH=${NPM_GLOBAL_BIN}:/usr/local/bin:/usr/bin ${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs >> ${PROJECT_ROOT}/data/coach.log 2>&1
 "
 
 case "${MODE}" in

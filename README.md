@@ -68,10 +68,11 @@ Translated from Jane Street's [`socratic-tutor`](https://github.com/janestreet/a
 
 ## Headless Codex (`gpt-6-luna`) Strict Telegram Coach
 
-Whenever your laptop runs and you haven't logged **>= 30 minutes** or **completed a problem** today, `coach/strict_coach.mjs` checks `data/forge.db`, invokes headless `codex exec -m gpt-6-luna --output-schema coach/poll-schema.json`, and sends up to **2 alerts per day**:
+Whenever your laptop runs and you haven't submitted a problem today, `coach/strict_coach.mjs` checks `data/forge.db`, invokes headless `codex exec -m gpt-6-luna --output-schema coach/poll-schema.json`, and runs a strict 3-slot daily schedule:
 
-- **Alert 1/2:** Includes a `"Later today — remind me in 4h (Alert #2)"` poll option (and accepts `/later` or `later 2h` replies in Telegram) so you can defer to later **today** (never pushed to tomorrow).
-- **Alert 2/2 (Final Call):** Removes the snooze option and calls you out if you deferred earlier today.
+- **12:00 PM (Alert 1/2 — Afternoon Check-In):** Includes `"Later today — remind me tonight (9:00 PM)"` in the Telegram poll (and accepts `/later` replies) to defer to tonight.
+- **9:00 PM (Alert 2/2 — Evening Final Call):** Calls you out if you deferred at noon and warns you about the 10:30 PM escalation.
+- **10:30 PM (No-Submission Fury Escalation):** Fires **only if you still have 0 submissions today**, triggering maximum-fury GPT-6 Luna mode! (Auto-skips completely once you submit a problem.)
 
 ### 1. Configure Telegram Credentials
 Either edit `.env` directly:

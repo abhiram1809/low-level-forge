@@ -142,6 +142,7 @@ export interface CoachLogEntry {
     | 'skipped_cooldown'
     | 'skipped_daily_cap'
     | 'skipped_snoozed'
+    | 'skipped_window'
     | 'error';
   messageText: string;
   pollQuestion: string | null;

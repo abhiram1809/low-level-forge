@@ -152,41 +152,52 @@ function formatLocalTime(date, timeZone) {
   }
 }
 
-function computeSnoozeUntilToday(hours, timeZone) {
-  const now = new Date();
-  const today = getLocalDateString(now, timeZone);
-  const requestedMs = now.getTime() + Math.max(0.5, Math.min(10, hours)) * 60 * 60 * 1000;
-  let candidate = new Date(requestedMs);
-
-  // Never let a "later today" snooze spill into tomorrow; step back in 15m increments until still today <= 22:30
-  if (getLocalDateString(candidate, timeZone) !== today) {
-    let probe = requestedMs;
-    while (probe > now.getTime() + 15 * 60 * 1000) {
-      probe -= 15 * 60 * 1000;
-      const d = new Date(probe);
-      if (getLocalDateString(d, timeZone) === today) {
-        candidate = d;
-        break;
-      }
-    }
-    if (getLocalDateString(candidate, timeZone) !== today) {
-      candidate = new Date(now.getTime() + 30 * 60 * 1000);
-    }
+function getLocalMinutesSinceMidnight(date, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const h = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+    const m = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+    return h * 60 + m;
+  } catch {
+    return date.getHours() * 60 + date.getMinutes();
   }
-  return candidate;
 }
 
-function countAlertsSentToday(db, today, timeZone) {
-  const rows = db
-    .prepare("SELECT sent_at FROM coach_logs WHERE status = 'sent' ORDER BY id DESC LIMIT 30")
-    .all();
-  let count = 0;
-  for (const r of rows) {
-    if (r.sent_at && getLocalDateString(new Date(r.sent_at), timeZone) === today) {
-      count += 1;
-    }
+function resolveCurrentSlot(date, timeZone) {
+  const mins = getLocalMinutesSinceMidnight(date, timeZone);
+  if (mins < 12 * 60) return 'before_noon';      // < 12:00 PM
+  if (mins < 21 * 60) return 'noon';             // 12:00 PM - 8:59 PM (Alert 1/2)
+  if (mins < 22 * 60 + 30) return 'evening';     // 9:00 PM - 10:29 PM (Alert 2/2)
+  return 'escalation';                           // 10:30 PM - 11:59 PM (Fury Escalation if 0 submissions)
+}
+
+function computeSnoozeUntilEvening(hours, timeZone) {
+  // When user clicks "Later today" on the 12 PM alert, defer until 9:00 PM today (or requested hours if custom /later Xh, capped at 9:00 PM today)
+  const now = new Date();
+  const today = getLocalDateString(now, timeZone);
+  const nowMins = getLocalMinutesSinceMidnight(now, timeZone);
+  const eveningTargetMins = 21 * 60; // 9:00 PM
+
+  if (hours == null) {
+    const deltaMins = Math.max(30, eveningTargetMins - nowMins);
+    return new Date(now.getTime() + deltaMins * 60 * 1000);
   }
-  return count;
+
+  const requestedMs = now.getTime() + Math.max(0.5, Math.min(9, hours)) * 60 * 60 * 1000;
+  let candidate = new Date(requestedMs);
+  if (
+    getLocalDateString(candidate, timeZone) !== today ||
+    getLocalMinutesSinceMidnight(candidate, timeZone) > eveningTargetMins
+  ) {
+    const deltaMins = Math.max(30, eveningTargetMins - nowMins);
+    candidate = new Date(now.getTime() + deltaMins * 60 * 1000);
+  }
+  return candidate;
 }
 
 function isLaterTodayOption(text) {
@@ -291,25 +302,37 @@ function buildFallbackPayload(snapshot, cfg, alertContext) {
     .join('\n');
 
   const first = picks[0];
-  const { alertNumber, maxDailyAlerts, allowSnooze, snoozedEarlierToday } = alertContext;
-  const alertTag = `Alert ${alertNumber}/${maxDailyAlerts}`;
+  const { slot, alertNumber, maxDailyAlerts, allowSnooze, snoozedEarlierToday } = alertContext;
+  const isEscalation = slot === 'escalation';
+  const alertTag = isEscalation
+    ? '10:30 PM FINAL ESCALATION'
+    : slot === 'evening'
+      ? `9:00 PM · Alert ${alertNumber}/${maxDailyAlerts}`
+      : `12:00 PM · Alert ${alertNumber}/${maxDailyAlerts}`;
 
-  const headline = snoozedEarlierToday
-    ? `TIME'S UP (${alertTag}): You promised "later today" — ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m logged.`
-    : cfg.intensity === 'brutal'
-      ? `ZERO EXCUSES (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`
-      : `Daily Forging Check (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`;
+  const headline = isEscalation
+    ? `10:30 PM AND ZERO SUBMISSIONS TODAY. UNACCEPTABLE.`
+    : snoozedEarlierToday
+      ? `9:00 PM (${alertTag}): You promised "later today" — ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m logged.`
+      : cfg.intensity === 'brutal'
+        ? `ZERO EXCUSES (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`
+        : `Daily Forging Check (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`;
 
-  const roastLines =
-    snoozedEarlierToday
+  const roastLines = isEscalation
+    ? [
+        `IT IS PAST 10:30 PM AND YOU STILL HAVE ZERO SUBMISSIONS TODAY. You blew past the 12:00 PM check-in AND you ignored the 9:00 PM warning. Streak: ${snapshot.currentStreak}d. Solved: ${snapshot.totalCompleted}/${snapshot.totalProblems}.`,
+        `Are you actually serious about getting rich building CUDA, Triton, and HFT systems, or are you just cosplaying as an engineer? Every single night you end with 0 submissions is another day you stay broke while disciplined engineers take the seats you want.`,
+        `Close every other tab RIGHT NOW and submit ONE problem before midnight:\n${pickList}`,
+      ]
+    : snoozedEarlierToday
       ? [
-          `Earlier today you told me you'd do it later. "Later" is right now — final call (${alertTag}). ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged, ${snapshot.currentStreak}d streak.`,
-          `No more postponing. Pick one of your unlocked problems and put in the reps tonight:\n${pickList}`,
+          `At noon you told me you'd do it later today. It's 9:00 PM — "later" is RIGHT NOW (${alertTag}). ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged, 0 submissions.`,
+          `If there is still no submission by 10:30 PM, I am coming back furious. Pick one and ship it now:\n${pickList}`,
         ]
       : cfg.intensity === 'firm'
       ? [
           `You're sitting at ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min today with a ${snapshot.currentStreak}-day streak (${snapshot.totalCompleted}/${snapshot.totalProblems} solved).`,
-          `Pick one unlocked problem and knock it out now${allowSnooze ? ` (or vote "Later today" to push to Alert #2)` : ' — final alert today'}:\n${pickList}`,
+          `Pick one unlocked problem and knock it out now${allowSnooze ? ` (or vote "Later today" to push to the 9:00 PM alert)` : ' — 10:30 PM escalation triggers if nothing is submitted'}:\n${pickList}`,
         ]
       : cfg.intensity === 'strict'
       ? [
@@ -317,30 +340,34 @@ function buildFallbackPayload(snapshot, cfg, alertContext) {
           `Top AI infra & quant engineers don't skip 30 minutes of deliberate reps. Lock in on one right now:\n${pickList}`,
         ]
       : [
-          `Wake up (${alertTag}). ${snapshot.todayMinutes}/${cfg.minDailyMinutes} minutes logged today. Streak: ${snapshot.currentStreak}d. Solved: ${snapshot.totalCompleted}/${snapshot.totalProblems}.`,
+          `Wake up (${alertTag}). ${snapshot.todayMinutes}/${cfg.minDailyMinutes} minutes logged today, 0 submissions. Streak: ${snapshot.currentStreak}d. Solved: ${snapshot.totalCompleted}/${snapshot.totalProblems}.`,
           `You haven't done a problem today — get your ass on it. You are broke right now and you need to be rich: the quant/AI-infra engineers pulling $500k+ mastering CUDA, Triton, and lock-free HFT don't skip 30 minutes because they "didn't feel like it."`,
-          `Stop scrolling and pick your next kill${allowSnooze ? ' (or tell me "Later today" if you genuinely need to push to Alert #2)' : ' — FINAL CALL TODAY'}:\n${pickList}`,
+          `Stop scrolling and pick your next kill${allowSnooze ? ' (or tell me "Later today" to defer to 9:00 PM tonight)' : ' — submit before 10:30 PM or face maximum fury'}:\n${pickList}`,
         ];
 
   const pollOptions = picks.map((p) =>
     truncate(`${p.track.toUpperCase()}: ${p.title} (${p.estimatedMinutes}m)`, 100)
   );
   if (allowSnooze) {
-    pollOptions.push(truncate(`Later today — remind me in ${cfg.snoozeHours}h (Alert #2)`, 100));
+    pollOptions.push('Later today — remind me tonight (9:00 PM)');
   }
   pollOptions.push(
-    cfg.intensity === 'brutal'
-      ? 'Stay broke & make excuses today'
-      : 'Skip today and break my streak'
+    isEscalation
+      ? 'Admit I wasted the entire day (0 submissions)'
+      : cfg.intensity === 'brutal'
+        ? 'Stay broke & make excuses today'
+        : 'Skip today and break my streak'
   );
 
   return {
     headline,
     roastMessage: roastLines.join('\n\n'),
     pollQuestion: truncate(
-      first
-        ? `[${alertTag}] ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m today. Which kernel are you shipping${allowSnooze ? ' (or pushing to later today)' : ' right now'}?`
-        : `[${alertTag}] Zero reps logged today. What are you locking in on?`,
+      isEscalation
+        ? `10:30 PM — ZERO SUBMISSIONS. Which problem are you submitting BEFORE MIDNIGHT?`
+        : first
+          ? `[${alertTag}] ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m today. Which kernel are you shipping${allowSnooze ? ' (or pushing to 9:00 PM)' : ' right now'}?`
+          : `[${alertTag}] Zero reps logged today. What are you locking in on?`,
       300
     ),
     pollOptions: pollOptions.slice(0, 5),
@@ -350,13 +377,17 @@ function buildFallbackPayload(snapshot, cfg, alertContext) {
 }
 
 function buildCodexPrompt(snapshot, cfg, alertContext) {
-  const { alertNumber, maxDailyAlerts, allowSnooze, snoozedEarlierToday } = alertContext;
-  const toneGuide = {
-    firm: 'Direct, focused, no fluff accountability coach.',
-    strict: 'Blunt, demanding engineering mentor who does not tolerate excuses.',
-    brutal:
-      'Ruthless, uncompromising, darkly funny strict performance coach. Explicitly channel the energy of: "you haven\'t done a problem today, get your ass on it, you are poor right now you need to be rich — quant/AI infra engineers who master CUDA/Triton/HFT don\'t skip 30 minutes."',
-  }[cfg.intensity] || 'Ruthless strict performance coach.';
+  const { slot, alertNumber, maxDailyAlerts, allowSnooze, snoozedEarlierToday } = alertContext;
+  const isEscalation = slot === 'escalation';
+
+  const toneGuide = isEscalation
+    ? 'MAXIMUM FURY / REALLY, REALLY MAD accountability coach! It is past 10:30 PM and the user has ZERO submissions all day after ignoring both the 12:00 PM and 9:00 PM alerts. Be visibly furious, sharp, cutting, zero patience, zero sympathy — chew them out for throwing away an entire day while staying broke instead of mastering CUDA/Triton/Quant/HFT, and demand they submit ONE problem before midnight right now!'
+    : {
+        firm: 'Direct, focused, no fluff accountability coach.',
+        strict: 'Blunt, demanding engineering mentor who does not tolerate excuses.',
+        brutal:
+          'Ruthless, uncompromising, darkly funny strict performance coach. Explicitly channel the energy of: "you haven\'t done a problem today, get your ass on it, you are poor right now you need to be rich — quant/AI infra engineers who master CUDA/Triton/HFT don\'t skip 30 minutes."',
+      }[cfg.intensity] || 'Ruthless strict performance coach.';
 
   const optionsText = snapshot.recommended
     .map(
@@ -365,23 +396,25 @@ function buildCodexPrompt(snapshot, cfg, alertContext) {
     )
     .join('\n');
 
-  const snoozeInstruction = allowSnooze
-    ? `This is Alert ${alertNumber} of ${maxDailyAlerts} today. The user is allowed ONE deferral to later today. Include 5 pollOptions: the 3 unlocked problems (with track + est. minutes), then EXACTLY "Later today — remind me in ${cfg.snoozeHours}h (Alert #2)", then 1 brutal shame option (e.g. "Stay broke & make excuses today").`
-    : `This is FINAL CALL — Alert ${alertNumber} of ${maxDailyAlerts} today.${
-        snoozedEarlierToday
-          ? ' The user postponed Alert #1 earlier today saying they would do it later today — call them out directly for procrastinating and remind them "later" is NOW!'
-          : ''
-      } Do NOT include any "later today" / snooze option. Include exactly 4 pollOptions: the 3 unlocked problems (with track + est. minutes) followed by 1 brutal shame option.`;
+  const slotInstruction = isEscalation
+    ? `This is the 10:30 PM NUCLEAR ESCALATION — ZERO SUBMISSIONS TODAY! There is NO "later today" option. Include exactly 4 pollOptions: the 3 unlocked problems (with track + est. minutes) followed by 1 devastating shame option (e.g. "Admit I wasted today with 0 submissions").`
+    : allowSnooze
+      ? `This is the 12:00 PM Afternoon Check-In (Alert ${alertNumber} of ${maxDailyAlerts}). The user is allowed ONE deferral to tonight's 9:00 PM alert. Include 5 pollOptions: the 3 unlocked problems (with track + est. minutes), then EXACTLY "Later today — remind me tonight (9:00 PM)", then 1 brutal shame option (e.g. "Stay broke & make excuses today").`
+      : `This is the 9:00 PM Evening Check-In (Alert ${alertNumber} of ${maxDailyAlerts}).${
+          snoozedEarlierToday
+            ? ' The user deferred the 12:00 PM alert saying they would do it later today — call them out directly for procrastinating all day and remind them "later" is NOW!'
+            : ''
+        } Warn them explicitly that if there is still no submission by 10:30 PM you are coming back furious. Do NOT include any "later today" option. Include exactly 4 pollOptions: the 3 unlocked problems (with track + est. minutes) followed by 1 brutal shame option.`;
 
   return [
-    `You are the strict Telegram accountability coach for Low-Level Forge (a CUDA, Triton, PyTorch Internals, Quant, HFT, and Math training lab).`,
+    `You are the strict Telegram accountability coach (GPT-6 Luna) for Low-Level Forge (a CUDA, Triton, PyTorch Internals, Quant, HFT, and Math training lab).`,
     `Tone: ${toneGuide}`,
     ``,
     `User status snapshot (${snapshot.today}):`,
-    `- Daily alert slot: Alert ${alertNumber} of ${maxDailyAlerts}`,
-    `- User deferred earlier today: ${snoozedEarlierToday ? 'YES (debt is due now!)' : 'No'}`,
+    `- Schedule slot: ${isEscalation ? '10:30 PM NO-SUBMISSION FURY ESCALATION' : slot === 'evening' ? '9:00 PM Evening Alert (2/2)' : '12:00 PM Noon Alert (1/2)'}`,
+    `- User deferred 12:00 PM alert to tonight: ${snoozedEarlierToday ? 'YES (debt is due NOW!)' : 'No'}`,
     `- Today's practice logged: ${snapshot.todayMinutes} / ${cfg.minDailyMinutes} minutes`,
-    `- Problems completed today: ${snapshot.todayProblemsCompleted}`,
+    `- Problems submitted/completed today: ${snapshot.todayProblemsCompleted}`,
     `- Current streak: ${snapshot.currentStreak} days`,
     `- Overall progress: ${snapshot.totalCompleted} / ${snapshot.totalProblems} problems solved`,
     ``,
@@ -389,11 +422,11 @@ function buildCodexPrompt(snapshot, cfg, alertContext) {
     optionsText || '(No unlocked problems remaining — congratulate on finishing!)',
     ``,
     `Alert & Poll Rules:`,
-    snoozeInstruction,
+    slotInstruction,
     ``,
     `Generate a JSON response matching the output schema with:`,
-    `1. headline: punchy 1-line callout referencing Alert ${alertNumber}/${maxDailyAlerts} and today's missed minutes (${snapshot.todayMinutes}/${cfg.minDailyMinutes}m).`,
-    `2. roastMessage: sharp, ruthless, motivating paragraph naming at least two of the exact unlocked problems above and why skipping hurts their career/income.`,
+    `1. headline: punchy 1-line callout referencing the time slot (${isEscalation ? '10:30 PM ZERO SUBMISSIONS' : slot === 'evening' ? '9:00 PM Alert 2/2' : '12:00 PM Alert 1/2'}) and today's missed work.`,
+    `2. roastMessage: sharp, motivating${isEscalation ? ', genuinely furious' : ', ruthless'} paragraph naming at least two of the exact unlocked problems above and why skipping hurts their career/income.`,
     `3. pollQuestion: punchy Telegram poll question (<= 250 chars).`,
     `4. pollOptions: ${allowSnooze ? '5' : '4'} crisp options (each <= 100 chars) following the Alert & Poll Rules above.`,
     `5. recommendedProblemIds: array of the 3 exact problem IDs matching options 1-3 in order.`,
@@ -537,6 +570,10 @@ async function telegramPost(token, method, payload) {
 export async function runStrictCoach(options = {}) {
   const dryRun = Boolean(options.dryRun);
   const force = Boolean(options.force);
+  const requestedSlot =
+    options.slot === 'noon' || options.slot === 'evening' || options.slot === 'escalation'
+      ? options.slot
+      : null;
   const triggerType = options.triggerType || (dryRun ? 'dry-run' : 'cron');
 
   const db = openDb();
@@ -554,20 +591,56 @@ export async function runStrictCoach(options = {}) {
 
     const { CURRICULUM, getRecommendedNextProblems } = await loadCurriculumHelpers();
     const snapshot = buildSnapshot(db, cfg, CURRICULUM, getRecommendedNextProblems);
-    const nowIso = new Date().toISOString();
-    const alertsSentToday = countAlertsSentToday(db, snapshot.today, cfg.timeZone);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const naturalSlot = resolveCurrentSlot(now, cfg.timeZone);
+    const slot = requestedSlot || (naturalSlot === 'before_noon' ? (force ? 'noon' : 'before_noon') : naturalSlot);
+
     const snoozeDate = getDbSetting(db, 'coach_snooze_date');
     const snoozeUntilIso = getDbSetting(db, 'coach_snooze_until');
     const snoozedUsedDate = getDbSetting(db, 'coach_snooze_used_date');
     const snoozedEarlierToday = snoozedUsedDate === snapshot.today;
-    const snoozeExpiredToday =
-      snoozeDate === snapshot.today &&
-      Boolean(snoozeUntilIso) &&
-      Date.now() >= Date.parse(snoozeUntilIso);
 
-    // 1. Check daily goal completion
-    if (snapshot.goalMet && !force) {
-      const msg = `Goal met today (${snapshot.todayMinutes}/${cfg.minDailyMinutes} min, ${snapshot.todayProblemsCompleted} solved). Skipping nudge.`;
+    const noonSentToday = getDbSetting(db, 'coach_slot_noon_date') === snapshot.today;
+    const eveningSentToday = getDbSetting(db, 'coach_slot_evening_date') === snapshot.today;
+    const escalationSentToday = getDbSetting(db, 'coach_slot_escalation_date') === snapshot.today;
+
+    // 1. Before 12:00 PM — don't fire yet (first daily check is 12:00 PM)
+    if (!force && !dryRun && slot === 'before_noon') {
+      const msg = `Before 12:00 PM check-in window (${formatLocalTime(now, cfg.timeZone)}). Holding Alert #1 until noon.`;
+      const log = insertCoachLog(db, {
+        sentAt: nowIso,
+        triggerType,
+        modelUsed: cfg.codexModel,
+        status: 'skipped_window',
+        messageText: msg,
+        pollQuestion: null,
+        pollOptions: [],
+        telegramMessageId: null,
+        telegramPollId: null,
+        userVoteOption: null,
+        errorDetail: null,
+      });
+      return {
+        result: {
+          headline: 'Waiting for 12:00 PM check-in',
+          roastMessage: msg,
+          pollQuestion: '',
+          pollOptions: [],
+          recommendedProblemIds: [],
+          generatedBy: 'fallback',
+        },
+        log,
+      };
+    }
+
+    // 2. Check completion:
+    //    - 12 PM & 9 PM skip if goalMet (30m+ OR >=1 problem submitted)
+    //    - 10:30 PM escalation specifically checks whether a submission was completed today!
+    const doneForSlot =
+      slot === 'escalation' ? snapshot.todayProblemsCompleted > 0 : snapshot.goalMet;
+    if (doneForSlot && !force) {
+      const msg = `Done for today (${snapshot.todayProblemsCompleted} submission(s), ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min). Skipping ${slot} alert.`;
       const log = insertCoachLog(db, {
         sentAt: nowIso,
         triggerType,
@@ -594,9 +667,14 @@ export async function runStrictCoach(options = {}) {
       };
     }
 
-    // 2. Enforce max daily alerts cap (default 2/day)
-    if (!force && !dryRun && alertsSentToday >= cfg.maxDailyAlerts) {
-      const msg = `Daily alert limit reached (${alertsSentToday}/${cfg.maxDailyAlerts} alerts sent today).`;
+    // 3. Enforce per-slot once-per-day lock (12 PM once, 9 PM once, 10:30 PM fury escalation once)
+    const slotAlreadySent =
+      (slot === 'noon' && noonSentToday) ||
+      (slot === 'evening' && eveningSentToday) ||
+      (slot === 'escalation' && escalationSentToday);
+
+    if (!force && !dryRun && slotAlreadySent) {
+      const msg = `Slot '${slot}' already dispatched today (${snapshot.today}). Skipping duplicate alert.`;
       const log = insertCoachLog(db, {
         sentAt: nowIso,
         triggerType,
@@ -612,7 +690,7 @@ export async function runStrictCoach(options = {}) {
       });
       return {
         result: {
-          headline: `Daily limit reached (${alertsSentToday}/${cfg.maxDailyAlerts})`,
+          headline: `Slot '${slot}' already sent today`,
           roastMessage: msg,
           pollQuestion: '',
           pollOptions: [],
@@ -623,16 +701,17 @@ export async function runStrictCoach(options = {}) {
       };
     }
 
-    // 3. Honor user's "Later today" deferral if still active
+    // 4. Honor user's "Later today" deferral during the afternoon window (expires automatically at 9:00 PM / escalation!)
     if (
       !force &&
       !dryRun &&
+      slot === 'noon' &&
       snoozeDate === snapshot.today &&
       snoozeUntilIso &&
       Date.now() < Date.parse(snoozeUntilIso)
     ) {
       const untilLabel = formatLocalTime(new Date(snoozeUntilIso), cfg.timeZone);
-      const msg = `Deferred by user until ${untilLabel} today — holding Alert #${alertsSentToday + 1}.`;
+      const msg = `Deferred by user until ${untilLabel} today — holding until tonight's 9:00 PM alert.`;
       const log = insertCoachLog(db, {
         sentAt: nowIso,
         triggerType,
@@ -659,47 +738,11 @@ export async function runStrictCoach(options = {}) {
       };
     }
 
-    // 4. Check cooldown since last sent log (bypassed once an explicit "later today" snooze expires!)
-    if (!force && !dryRun && !snoozeExpiredToday && cfg.cooldownHours > 0) {
-      const lastSent = db
-        .prepare("SELECT sent_at FROM coach_logs WHERE status = 'sent' ORDER BY id DESC LIMIT 1")
-        .get();
-      if (lastSent?.sent_at) {
-        const elapsedHours = (Date.now() - Date.parse(lastSent.sent_at)) / (1000 * 60 * 60);
-        if (elapsedHours < cfg.cooldownHours) {
-          const msg = `Cooldown active (${elapsedHours.toFixed(1)}h < ${cfg.cooldownHours}h). Skipping nudge.`;
-          const log = insertCoachLog(db, {
-            sentAt: nowIso,
-            triggerType,
-            modelUsed: cfg.codexModel,
-            status: 'skipped_cooldown',
-            messageText: msg,
-            pollQuestion: null,
-            pollOptions: [],
-            telegramMessageId: null,
-            telegramPollId: null,
-            userVoteOption: null,
-            errorDetail: null,
-          });
-          return {
-            result: {
-              headline: 'Cooldown active',
-              roastMessage: msg,
-              pollQuestion: '',
-              pollOptions: [],
-              recommendedProblemIds: [],
-              generatedBy: 'fallback',
-            },
-            log,
-          };
-        }
-      }
-    }
-
-    // Determine alert slot (Alert 1/2 gets "Later today" snooze option; Alert 2/2 is final call!)
-    const alertNumber = Math.min(cfg.maxDailyAlerts, alertsSentToday + 1);
-    const allowSnooze = cfg.maxDailyAlerts >= 2 && alertsSentToday === 0 && !snoozedEarlierToday;
+    // Determine alert context for prompt & poll options
+    const alertNumber = slot === 'noon' ? 1 : 2;
+    const allowSnooze = slot === 'noon' && !snoozedEarlierToday;
     const alertContext = {
+      slot,
       alertNumber,
       maxDailyAlerts: cfg.maxDailyAlerts,
       allowSnooze,
@@ -717,9 +760,9 @@ export async function runStrictCoach(options = {}) {
       payload = buildFallbackPayload(snapshot, cfg, alertContext);
     }
 
-    // Guarantee Alert #1 always includes a "Later today" postpone option and Alert #2 never does
+    // Guarantee 12:00 PM alert always includes "Later today — remind me tonight (9:00 PM)" and 9 PM / 10:30 PM never do
     if (allowSnooze && !payload.pollOptions.some((o) => isLaterTodayOption(o))) {
-      const snoozeOpt = truncate(`Later today — remind me in ${cfg.snoozeHours}h (Alert #2)`, 100);
+      const snoozeOpt = 'Later today — remind me tonight (9:00 PM)';
       if (payload.pollOptions.length >= 5) {
         payload.pollOptions.splice(3, 0, snoozeOpt);
         payload.pollOptions = payload.pollOptions.slice(0, 5);
@@ -730,8 +773,8 @@ export async function runStrictCoach(options = {}) {
       payload.pollOptions = payload.pollOptions.filter((o) => !isLaterTodayOption(o));
     }
 
-    // Clear expired snooze before sending Alert #2
-    if (snoozeExpiredToday) {
+    // Clear snooze once we reach evening / escalation
+    if (slot === 'evening' || slot === 'escalation') {
       setDbSetting(db, 'coach_snooze_until', '');
     }
 
@@ -740,8 +783,8 @@ export async function runStrictCoach(options = {}) {
     if (dryRun || !cfg.telegramBotToken || !cfg.telegramChatId) {
       const reason = dryRun
         ? codexError
-          ? `Dry-run (codex fallback used: ${codexError})`
-          : null
+          ? `Dry-run (${slot}; codex fallback used: ${codexError})`
+          : `Dry-run (${slot})`
         : `Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID in .env (logged as dry_run).${codexError ? ` Codex note: ${codexError}` : ''}`;
 
       const log = insertCoachLog(db, {
@@ -774,6 +817,11 @@ export async function runStrictCoach(options = {}) {
         is_anonymous: cfg.pollAnonymous,
         allows_multiple_answers: false,
       });
+
+      // Record that this daily slot has been sent so it never duplicates
+      if (slot === 'noon') setDbSetting(db, 'coach_slot_noon_date', snapshot.today);
+      if (slot === 'evening') setDbSetting(db, 'coach_slot_evening_date', snapshot.today);
+      if (slot === 'escalation') setDbSetting(db, 'coach_slot_escalation_date', snapshot.today);
 
       const log = insertCoachLog(db, {
         sentAt: nowIso,
@@ -869,7 +917,7 @@ async function syncTelegramVotesInternal(db, cfg) {
 
         if (isLaterTodayOption(chosenText)) {
           if (lastAckPollId !== pollId) {
-            const snoozeUntil = computeSnoozeUntilToday(cfg.snoozeHours, cfg.timeZone);
+            const snoozeUntil = computeSnoozeUntilEvening(null, cfg.timeZone);
             setDbSetting(db, 'coach_snooze_date', today);
             setDbSetting(db, 'coach_snooze_until', snoozeUntil.toISOString());
             setDbSetting(db, 'coach_snooze_used_date', today);
@@ -879,7 +927,7 @@ async function syncTelegramVotesInternal(db, cfg) {
               const untilLabel = formatLocalTime(snoozeUntil, cfg.timeZone);
               await telegramPost(cfg.telegramBotToken, 'sendMessage', {
                 chat_id: cfg.telegramChatId,
-                text: `Copy that — postponed until ${untilLabel} today for Alert #2. Don't flake when I come back.`,
+                text: `Copy that — deferred until ${untilLabel} tonight. If there's still no submission by 10:30 PM, expect zero mercy.`,
               }).catch(() => {});
             }
           }
@@ -918,7 +966,7 @@ async function syncTelegramVotesInternal(db, cfg) {
       const text = msg.text.trim();
       const laterMatch = text.match(/^(?:\/?later|\/?snooze|do it later|remind me later)(?:\s+today)?(?:\s+(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours|m|min|mins)?)?$/i);
       if (laterMatch) {
-        let hours = cfg.snoozeHours;
+        let hours = null;
         if (laterMatch[1]) {
           const val = Number(laterMatch[1]);
           const unit = (laterMatch[2] || 'h').toLowerCase();
@@ -926,7 +974,7 @@ async function syncTelegramVotesInternal(db, cfg) {
             hours = unit.startsWith('m') ? val / 60 : val;
           }
         }
-        const snoozeUntil = computeSnoozeUntilToday(hours, cfg.timeZone);
+        const snoozeUntil = computeSnoozeUntilEvening(hours, cfg.timeZone);
         setDbSetting(db, 'coach_snooze_date', today);
         setDbSetting(db, 'coach_snooze_until', snoozeUntil.toISOString());
         setDbSetting(db, 'coach_snooze_used_date', today);
@@ -937,7 +985,7 @@ async function syncTelegramVotesInternal(db, cfg) {
           const untilLabel = formatLocalTime(snoozeUntil, cfg.timeZone);
           await telegramPost(cfg.telegramBotToken, 'sendMessage', {
             chat_id: cfg.telegramChatId,
-            text: `Locked in — I'll hit you back at ${untilLabel} today for Alert #2. Put in the 30 min tonight.`,
+            text: `Locked in — I'll hit you back at ${untilLabel} tonight. Get a submission in before 10:30 PM or I'm coming back furious.`,
           }).catch(() => {});
         }
       }
@@ -963,11 +1011,13 @@ export async function syncTelegramVotes() {
 
 // Standalone CLI entrypoint
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  const args = new Set(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = new Set(argv);
   const isSyncOnly = args.has('--sync-only');
   const dryRun = args.has('--dry-run');
   const force = args.has('--force');
   const jsonOut = args.has('--json');
+  const slotArg = argv.find((a) => a.startsWith('--slot='))?.slice('--slot='.length) || null;
 
   (async () => {
     if (isSyncOnly) {
@@ -979,6 +1029,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
     const { result, log } = await runStrictCoach({
       dryRun,
       force,
+      slot: slotArg,
       triggerType: dryRun ? 'dry-run' : 'cron',
     });
 

@@ -187,6 +187,7 @@ export function CoachPanel({
         return 'border-sky-500/35 bg-sky-500/15 text-sky-300';
       case 'skipped_cooldown':
       case 'skipped_daily_cap':
+      case 'skipped_window':
         return 'border-amber-500/35 bg-amber-500/15 text-amber-300';
       case 'skipped_snoozed':
         return 'border-violet-500/35 bg-violet-500/15 text-violet-300';
