@@ -1,6 +1,10 @@
+<p align="center">
+  <img src="public/logo.svg" alt="Low-Level Forge Logo" width="84" height="84" />
+</p>
+
 # Low-Level Forge
 
-An interactive daily practice workbench for building deep low-level engineering mastery across **CUDA**, **Triton**, **PyTorch Internals**, **Mathematical Foundations**, **Quant Research**, and **HFT Systems** — complete with **8 interactive Three.js 3D visualizers**, **KaTeX mathematical derivations**, a **30-minute daily discipline tracker**, and a **headless Codex (`gpt-6-luna`) Telegram strict coach** that polls you whenever your laptop is running and you haven't practiced today.
+An interactive daily practice workbench for building deep low-level engineering mastery across **CUDA**, **Triton**, **PyTorch Internals**, **Mathematical Foundations**, **Quant Research**, and **HFT Systems** — complete with **embedded interactive parameter-driven learning animations**, **8 interactive Three.js 3D visualizers**, a **syntax-highlighted code editor (Monokai default + 5 themes)**, **KaTeX mathematical derivations**, a **30-minute daily discipline tracker**, and a **headless Codex (`gpt-6-luna`) Telegram strict coach** that polls you whenever your laptop is running and you haven't practiced today.
 
 ---
 

@@ -37,6 +37,7 @@ import { ProblemWorkspace } from '@/components/ProblemWorkspace';
 import { Lab3DExplorer } from '@/components/Lab3DExplorer';
 import { CoachPanel } from '@/components/CoachPanel';
 import { CustomProblemModal } from '@/components/CustomProblemModal';
+import { ForgeLogo } from '@/components/ForgeLogo';
 
 type NavTab = 'dag' | 'workbench' | 'lab3d' | 'coach';
 
@@ -390,8 +391,8 @@ export function App() {
             onClick={() => setActiveTab('dag')}
             className="flex shrink-0 items-center gap-2.5 text-left group"
           >
-            <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/40 bg-gradient-to-br from-emerald-500/20 via-cyan-500/15 to-violet-500/20 shadow-[0_0_18px_rgba(16,185,129,0.2)] transition group-hover:border-emerald-400/70">
-              <Cpu className="h-4.5 w-4.5 text-emerald-300" />
+            <div className="relative flex h-9 w-9 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 drop-shadow-[0_0_14px_rgba(16,185,129,0.28)]">
+              <ForgeLogo size={36} />
             </div>
             <div className="hidden sm:block leading-tight">
               <div className="flex items-center gap-1.5">

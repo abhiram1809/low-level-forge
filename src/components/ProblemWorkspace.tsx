@@ -27,6 +27,13 @@ import {
 } from 'lucide-react';
 import type { CodeRunResult, ProblemDefinition, ProblemProgress } from '@shared/types';
 import { Scene3DViewport } from '@/components/visualizer3d';
+import { CodeEditor, EditorThemePicker } from './CodeEditor';
+import {
+  type EditorThemeId,
+  loadStoredEditorTheme,
+  saveStoredEditorTheme,
+} from './editorThemes';
+import { InteractiveLearningAnim } from './InteractiveLearningAnim';
 import { MathBlock } from './MathBlock';
 import {
   DIFFICULTY_META,
@@ -78,9 +85,8 @@ export function ProblemWorkspace({
   const [consoleOpen, setConsoleOpen] = useState(true);
   const [consoleTab, setConsoleTab] = useState<'checks' | 'output'>('checks');
   const [splitPct, setSplitPct] = useState(46);
+  const [editorTheme, setEditorTheme] = useState<EditorThemeId>(() => loadStoredEditorTheme());
 
-  const editorRef = useRef<HTMLTextAreaElement>(null);
-  const gutterRef = useRef<HTMLDivElement>(null);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const isDraggingRef = useRef(false);
   const lastSavedCodeRef = useRef(initialCode);
@@ -184,11 +190,12 @@ export function ProblemWorkspace({
   const isCompleted = status === 'completed';
 
   const displayedCode = showSolution ? problem.referenceSolution : code;
-  const lineCount = useMemo(
-    () => Math.max(12, displayedCode.split('\n').length),
-    [displayedCode]
-  );
   const indentUnit = problem.language === 'python' ? '    ' : '  ';
+
+  const handleThemeChange = (next: EditorThemeId) => {
+    setEditorTheme(next);
+    saveStoredEditorTheme(next);
+  };
 
   const handleRun = async () => {
     const codeToRun = code;
@@ -261,48 +268,6 @@ export function ProblemWorkspace({
     }
     setShowSolution(false);
     setCode(problem.starterCode);
-  };
-
-  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Cmd/Ctrl + Enter -> Run & Verify
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-      e.preventDefault();
-      if (!showSolution) void handleRun();
-      return;
-    }
-
-    // Tab indentation inside editable textarea
-    if (e.key === 'Tab' && !showSolution) {
-      e.preventDefault();
-      const target = e.currentTarget;
-      const start = target.selectionStart;
-      const end = target.selectionEnd;
-
-      if (e.shiftKey) {
-        const lineStart = code.lastIndexOf('\n', start - 1) + 1;
-        const linePrefix = code.slice(lineStart, lineStart + indentUnit.length);
-        if (linePrefix === indentUnit) {
-          const nextCode = code.slice(0, lineStart) + code.slice(lineStart + indentUnit.length);
-          setCode(nextCode);
-          requestAnimationFrame(() => {
-            target.selectionStart = Math.max(lineStart, start - indentUnit.length);
-            target.selectionEnd = Math.max(lineStart, end - indentUnit.length);
-          });
-        }
-      } else {
-        const nextCode = code.slice(0, start) + indentUnit + code.slice(end);
-        setCode(nextCode);
-        requestAnimationFrame(() => {
-          target.selectionStart = target.selectionEnd = start + indentUnit.length;
-        });
-      }
-    }
-  };
-
-  const handleEditorScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
-    if (gutterRef.current) {
-      gutterRef.current.scrollTop = e.currentTarget.scrollTop;
-    }
   };
 
   const hasExtensions = Boolean(
@@ -472,27 +437,11 @@ export function ProblemWorkspace({
                   </p>
                 </div>
 
-                {/* Quick 3D Lab callout */}
-                <button
-                  type="button"
-                  onClick={() => setLeftTab('3d')}
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl border border-cyan-500/30 bg-cyan-950/20 p-3.5 text-left transition hover:border-cyan-400/60 hover:bg-cyan-950/35"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-cyan-500/35 bg-cyan-500/15 text-cyan-300">
-                      <Box className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-cyan-200">
-                        Open Interactive 3D Lab: {problem.scene3D.title}
-                      </div>
-                      <div className="truncate text-[11px] text-slate-400">
-                        {problem.scene3D.subtitle}
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-cyan-400" />
-                </button>
+                {/* Embedded Interactive Learning Animation with Live Parameter Sliders */}
+                <InteractiveLearningAnim
+                  problem={problem}
+                  onOpen3DLab={() => setLeftTab('3d')}
+                />
 
                 {/* KaTeX Math Equations */}
                 {problem.mathFormulas.length > 0 && (
@@ -817,6 +766,8 @@ export function ProblemWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <EditorThemePicker themeId={editorTheme} onChange={handleThemeChange} />
+
               <button
                 type="button"
                 onClick={handleResetStarter}
@@ -899,37 +850,18 @@ export function ProblemWorkspace({
             </div>
           )}
 
-          {/* Code Editor Surface with Synchronized Line Numbers */}
-          <div className="relative flex flex-1 overflow-hidden">
-            <div
-              ref={gutterRef}
-              aria-hidden="true"
-              className="select-none overflow-hidden border-r border-slate-800/70 bg-[#05080f] px-3 py-3 text-right font-mono text-[12px] leading-[1.6] text-slate-600"
-              style={{ minWidth: '3.25rem' }}
-            >
-              {Array.from({ length: lineCount }, (_, i) => (
-                <div key={i + 1}>{i + 1}</div>
-              ))}
-            </div>
-
-            <textarea
-              ref={editorRef}
-              value={displayedCode}
-              readOnly={showSolution}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoComplete="off"
-              autoCorrect="off"
-              onChange={(e) => {
-                if (!showSolution) setCode(e.target.value);
-              }}
-              onKeyDown={handleEditorKeyDown}
-              onScroll={handleEditorScroll}
-              className={`code-editor flex-1 resize-none overflow-auto bg-[#060911] p-3 text-[12.5px] leading-[1.6] focus:outline-none ${
-                showSolution ? 'text-violet-100/90' : 'text-slate-100'
-              }`}
-            />
-          </div>
+          {/* Syntax-Highlighted Code Editor (Monokai default + Theme Picker) */}
+          <CodeEditor
+            value={displayedCode}
+            language={problem.language}
+            themeId={editorTheme}
+            readOnly={showSolution}
+            indentUnit={indentUnit}
+            onChange={setCode}
+            onRunShortcut={() => {
+              void handleRun();
+            }}
+          />
 
           {/* Bottom Console / Verification Drawer */}
           <div
