@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import dotenv from 'dotenv';
 import type {
+  CodeRunResult,
   CoachConfig,
   CoachLogEntry,
   DailyActivity,
@@ -71,6 +72,16 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS verification_cache (
+    cache_key TEXT PRIMARY KEY,
+    problem_id TEXT NOT NULL,
+    execution_mode TEXT NOT NULL,
+    model_used TEXT NOT NULL,
+    code_sha256 TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
 
@@ -683,4 +694,49 @@ export function insertCoachLog(entry: Omit<CoachLogEntry, 'id'>): CoachLogEntry 
     id: Number(res.lastInsertRowid),
     ...entry,
   };
+}
+
+function buildVerificationCacheKey(
+  problemId: string,
+  executionMode: string,
+  modelUsed: string,
+  codeSha256: string
+): string {
+  return `${problemId}::${executionMode}::${modelUsed}::${codeSha256}`;
+}
+
+export function getCachedVerification(
+  problemId: string,
+  executionMode: string,
+  modelUsed: string,
+  codeSha256: string
+): CodeRunResult | null {
+  const key = buildVerificationCacheKey(problemId, executionMode, modelUsed, codeSha256);
+  const row = db
+    .prepare('SELECT result_json FROM verification_cache WHERE cache_key = ?')
+    .get(key) as { result_json: string } | undefined;
+  if (!row) return null;
+  try {
+    return JSON.parse(row.result_json) as CodeRunResult;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedVerification(
+  problemId: string,
+  executionMode: string,
+  modelUsed: string,
+  codeSha256: string,
+  result: CodeRunResult
+): void {
+  const key = buildVerificationCacheKey(problemId, executionMode, modelUsed, codeSha256);
+  db.prepare(
+    `INSERT INTO verification_cache (
+      cache_key, problem_id, execution_mode, model_used, code_sha256, result_json, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(cache_key) DO UPDATE SET
+      result_json = excluded.result_json,
+      created_at = datetime('now')`
+  ).run(key, problemId, executionMode, modelUsed, codeSha256, JSON.stringify(result));
 }

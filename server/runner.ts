@@ -1,11 +1,16 @@
 import { execFile, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { CodeRunResult, ProblemDefinition } from '../shared/types.ts';
-import { getCoachConfig } from './db.ts';
+import {
+  getCachedVerification,
+  getCoachConfig,
+  setCachedVerification,
+} from './db.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,6 +19,10 @@ const VERIFY_SCHEMA_PATH = path.join(__dirname, 'verify-schema.json');
 
 const execFileAsync = promisify(execFile);
 const RUN_TIMEOUT_MS = 5000;
+
+function sha256Exact(code: string): string {
+  return crypto.createHash('sha256').update(code, 'utf8').digest('hex');
+}
 
 function stripComments(code: string, isPython: boolean): string {
   if (isPython) {
@@ -328,6 +337,17 @@ async function runPythonStaticAnalysis(
   }
 
   if (syntaxOk) {
+    const model = getCoachConfig().codexModel || 'gpt-6-luna';
+    const codeHash = sha256Exact(code);
+    const cached = getCachedVerification(problem.id, 'triton-semantic-verifier', model, codeHash);
+    if (cached) {
+      return {
+        ...cached,
+        durationMs: Math.max(1, Date.now() - startMs),
+        stdout: `[Cached Luna Verification · exact byte-for-byte SHA-256 ${codeHash.slice(0, 12)}]\n\n${cached.stdout}`,
+      };
+    }
+
     try {
       const sem = await invokeSemanticVerifier(code, problem, 'triton-semantic-verifier');
       const checks: CodeRunResult['checks'] = [
@@ -338,7 +358,7 @@ async function runPythonStaticAnalysis(
         sem.optimizationTips.length > 0
           ? `\n\nPerformance / Edge-Case Notes:\n${sem.optimizationTips.map((t) => `• ${t}`).join('\n')}`
           : '';
-      return {
+      const result: CodeRunResult = {
         passed: sem.passed && checks.every((c) => c.passed),
         executionMode: 'triton-semantic-verifier',
         stdout: `${reason}\n\n[Simulated Kernel Trace]\n${sem.simulatedTrace}\n\nSummary: ${sem.summary}${tipsBlock}`,
@@ -346,6 +366,8 @@ async function runPythonStaticAnalysis(
         durationMs: Date.now() - startMs,
         checks,
       };
+      setCachedVerification(problem.id, 'triton-semantic-verifier', model, codeHash, result);
+      return result;
     } catch {
       // Fall through to static analyzer
     }
@@ -513,6 +535,17 @@ async function runCudaStaticAnalysis(
 
   // When nvcc isn't available locally (e.g. AMD/CPU laptop), run semantic simulation verifier via Codex GPT-6 Luna
   if (!nvccAvailable && balance.ok) {
+    const model = getCoachConfig().codexModel || 'gpt-6-luna';
+    const codeHash = sha256Exact(code);
+    const cached = getCachedVerification(problem.id, 'cuda-semantic-verifier', model, codeHash);
+    if (cached) {
+      return {
+        ...cached,
+        durationMs: Math.max(1, Date.now() - startMs),
+        stdout: `[Cached Luna Verification · exact byte-for-byte SHA-256 ${codeHash.slice(0, 12)}]\n\n${cached.stdout}`,
+      };
+    }
+
     try {
       const sem = await invokeSemanticVerifier(code, problem, 'cuda-semantic-verifier');
       const checks: CodeRunResult['checks'] = [
@@ -523,7 +556,7 @@ async function runCudaStaticAnalysis(
         sem.optimizationTips.length > 0
           ? `\n\nGPU Architect Notes:\n${sem.optimizationTips.map((t) => `• ${t}`).join('\n')}`
           : '';
-      return {
+      const result: CodeRunResult = {
         passed: sem.passed && checks.every((c) => c.passed),
         executionMode: 'cuda-semantic-verifier',
         stdout: `No local nvcc (AMD/CPU mode) — ran semantic CUDA kernel simulator.\n\n[Simulated Execution Trace]\n${sem.simulatedTrace}\n\nSummary: ${sem.summary}${tipsBlock}`,
@@ -531,6 +564,8 @@ async function runCudaStaticAnalysis(
         durationMs: Date.now() - startMs,
         checks,
       };
+      setCachedVerification(problem.id, 'cuda-semantic-verifier', model, codeHash, result);
+      return result;
     } catch {
       // Fall back to pattern checks below
     }
