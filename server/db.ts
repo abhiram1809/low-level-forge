@@ -167,7 +167,19 @@ export function getCoachConfig(): CoachConfig {
     getSetting('cooldown_hours') ||
       envMap.COACH_COOLDOWN_HOURS ||
       process.env.COACH_COOLDOWN_HOURS ||
-      3
+      6
+  );
+  const maxDailyAlerts = Number(
+    getSetting('max_daily_alerts') ||
+      envMap.COACH_MAX_DAILY_ALERTS ||
+      process.env.COACH_MAX_DAILY_ALERTS ||
+      2
+  );
+  const snoozeHours = Number(
+    getSetting('snooze_hours') ||
+      envMap.COACH_SNOOZE_HOURS ||
+      process.env.COACH_SNOOZE_HOURS ||
+      4
   );
   const intensityRaw =
     getSetting('intensity') ||
@@ -189,7 +201,9 @@ export function getCoachConfig(): CoachConfig {
     telegramChatId: chatId.trim(),
     codexModel: codexModel.trim() || 'gpt-6-luna',
     minDailyMinutes: Number.isFinite(minDailyMinutes) && minDailyMinutes > 0 ? minDailyMinutes : 30,
-    cooldownHours: Number.isFinite(cooldownHours) && cooldownHours >= 0 ? cooldownHours : 3,
+    cooldownHours: Number.isFinite(cooldownHours) && cooldownHours >= 0 ? cooldownHours : 6,
+    maxDailyAlerts: Number.isFinite(maxDailyAlerts) && maxDailyAlerts >= 1 ? Math.round(maxDailyAlerts) : 2,
+    snoozeHours: Number.isFinite(snoozeHours) && snoozeHours >= 1 ? snoozeHours : 4,
     intensity,
     pollAnonymous: anonRaw === 'true' || anonRaw === '1',
   };
@@ -236,6 +250,8 @@ export interface CoachConfigPatch {
   codexModel?: string;
   minDailyMinutes?: number;
   cooldownHours?: number;
+  maxDailyAlerts?: number;
+  snoozeHours?: number;
   intensity?: CoachConfig['intensity'];
   pollAnonymous?: boolean;
 }
@@ -266,6 +282,16 @@ export function updateCoachConfig(patch: CoachConfigPatch): CoachConfig {
     const clamped = Math.max(0, Math.min(24, Number(patch.cooldownHours)));
     setSetting('cooldown_hours', String(clamped));
     envUpdates.COACH_COOLDOWN_HOURS = String(clamped);
+  }
+  if (typeof patch.maxDailyAlerts === 'number' && Number.isFinite(patch.maxDailyAlerts)) {
+    const clamped = Math.max(1, Math.min(10, Math.round(patch.maxDailyAlerts)));
+    setSetting('max_daily_alerts', String(clamped));
+    envUpdates.COACH_MAX_DAILY_ALERTS = String(clamped);
+  }
+  if (typeof patch.snoozeHours === 'number' && Number.isFinite(patch.snoozeHours)) {
+    const clamped = Math.max(1, Math.min(12, Number(patch.snoozeHours)));
+    setSetting('snooze_hours', String(clamped));
+    envUpdates.COACH_SNOOZE_HOURS = String(clamped);
   }
   if (patch.intensity === 'firm' || patch.intensity === 'strict' || patch.intensity === 'brutal') {
     setSetting('intensity', patch.intensity);

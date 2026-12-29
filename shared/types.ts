@@ -115,6 +115,8 @@ export interface CoachConfig {
   codexModel: string;
   minDailyMinutes: number;
   cooldownHours: number;
+  maxDailyAlerts: number;
+  snoozeHours: number;
   intensity: 'firm' | 'strict' | 'brutal';
   pollAnonymous: boolean;
 }
@@ -133,7 +135,14 @@ export interface CoachLogEntry {
   sentAt: string;
   triggerType: 'cron' | 'manual' | 'dry-run';
   modelUsed: string;
-  status: 'sent' | 'dry_run' | 'skipped_done' | 'skipped_cooldown' | 'error';
+  status:
+    | 'sent'
+    | 'dry_run'
+    | 'skipped_done'
+    | 'skipped_cooldown'
+    | 'skipped_daily_cap'
+    | 'skipped_snoozed'
+    | 'error';
   messageText: string;
   pollQuestion: string | null;
   pollOptions: string[];

@@ -35,6 +35,8 @@ export interface CoachConfigUpdate {
   codexModel?: string;
   minDailyMinutes?: number;
   cooldownHours?: number;
+  maxDailyAlerts?: number;
+  snoozeHours?: number;
   intensity?: 'firm' | 'strict' | 'brutal';
   pollAnonymous?: boolean;
 }

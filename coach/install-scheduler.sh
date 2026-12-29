@@ -23,21 +23,20 @@ ExecStart=${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs
 "
 
 TIMER_CONTENT="[Unit]
-Description=Run Low-Level Forge Strict Telegram Coach on boot and throughout the day
+Description=Check Low-Level Forge Strict Coach (max 2 Telegram alerts/day + snooze-for-later-today support)
 
 [Timer]
 OnBootSec=3min
-OnCalendar=*-*-* 09,13,18,21:30:00
-OnUnitActiveSec=3h
+OnCalendar=*-*-* *:00,30:00
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 "
 
-CRON_FALLBACK="# Fallback crontab entries (crontab -e):
+CRON_FALLBACK="# Fallback crontab entries (crontab -e) — script enforces max 2 alerts/day + later-today snooze:
 @reboot sleep 180 && PATH=${NPM_GLOBAL_BIN}:/usr/local/bin:/usr/bin ${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs >> ${PROJECT_ROOT}/data/coach.log 2>&1
-30 9,13,18,21 * * * PATH=${NPM_GLOBAL_BIN}:/usr/local/bin:/usr/bin ${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs >> ${PROJECT_ROOT}/data/coach.log 2>&1
+*/30 * * * * PATH=${NPM_GLOBAL_BIN}:/usr/local/bin:/usr/bin ${NODE_BIN} ${PROJECT_ROOT}/coach/strict_coach.mjs >> ${PROJECT_ROOT}/data/coach.log 2>&1
 "
 
 case "${MODE}" in

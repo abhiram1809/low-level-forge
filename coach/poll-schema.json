@@ -38,7 +38,7 @@
         "minLength": 3,
         "maxLength": 100
       },
-      "description": "Telegram poll options (3-5 items, each max 100 characters). Include 3 concrete unlocked problems and 1 blunt shame option."
+      "description": "Telegram poll options (3-5 items, each max 100 characters). On Alert #1 include 3 unlocked problems, a 'Later today' postpone option, and 1 shame option. On Alert #2 (final call) include 3 unlocked problems and 1 shame option."
     },
     "recommendedProblemIds": {
       "type": "array",

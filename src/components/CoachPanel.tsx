@@ -69,7 +69,9 @@ export function CoachPanel({
   const [telegramChatId, setTelegramChatId] = useState(config?.telegramChatId ?? '');
   const [codexModel, setCodexModel] = useState(config?.codexModel ?? 'gpt-6-luna');
   const [minDailyMinutes, setMinDailyMinutes] = useState(config?.minDailyMinutes ?? 30);
-  const [cooldownHours, setCooldownHours] = useState(config?.cooldownHours ?? 3);
+  const [cooldownHours, setCooldownHours] = useState(config?.cooldownHours ?? 6);
+  const [maxDailyAlerts, setMaxDailyAlerts] = useState(config?.maxDailyAlerts ?? 2);
+  const [snoozeHours, setSnoozeHours] = useState(config?.snoozeHours ?? 4);
   const [intensity, setIntensity] = useState<'firm' | 'strict' | 'brutal'>(
     config?.intensity ?? 'strict'
   );
@@ -86,7 +88,9 @@ export function CoachPanel({
     setTelegramChatId(config.telegramChatId);
     setCodexModel(config.codexModel || 'gpt-6-luna');
     setMinDailyMinutes(config.minDailyMinutes || 30);
-    setCooldownHours(config.cooldownHours || 3);
+    setCooldownHours(config.cooldownHours || 6);
+    setMaxDailyAlerts(config.maxDailyAlerts || 2);
+    setSnoozeHours(config.snoozeHours || 4);
     setIntensity(config.intensity || 'strict');
     setPollAnonymous(Boolean(config.pollAnonymous));
   }, [config]);
@@ -99,7 +103,9 @@ export function CoachPanel({
         telegramChatId: telegramChatId.trim(),
         codexModel: codexModel.trim() || 'gpt-6-luna',
         minDailyMinutes: Math.max(5, Math.min(240, Number(minDailyMinutes) || 30)),
-        cooldownHours: Math.max(0.5, Math.min(48, Number(cooldownHours) || 3)),
+        cooldownHours: Math.max(0.5, Math.min(48, Number(cooldownHours) || 6)),
+        maxDailyAlerts: Math.max(1, Math.min(10, Math.round(Number(maxDailyAlerts) || 2))),
+        snoozeHours: Math.max(1, Math.min(12, Number(snoozeHours) || 4)),
         intensity,
         pollAnonymous,
       };
@@ -180,7 +186,10 @@ export function CoachPanel({
       case 'skipped_done':
         return 'border-sky-500/35 bg-sky-500/15 text-sky-300';
       case 'skipped_cooldown':
+      case 'skipped_daily_cap':
         return 'border-amber-500/35 bg-amber-500/15 text-amber-300';
+      case 'skipped_snoozed':
+        return 'border-violet-500/35 bg-violet-500/15 text-violet-300';
       case 'error':
       default:
         return 'border-rose-500/35 bg-rose-500/15 text-rose-300';
@@ -427,6 +436,36 @@ export function CoachPanel({
                   step={0.5}
                   value={cooldownHours}
                   onChange={(e) => setCooldownHours(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  Max Alerts Per Day
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  step={1}
+                  value={maxDailyAlerts}
+                  onChange={(e) => setMaxDailyAlerts(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">
+                  &ldquo;Later Today&rdquo; Snooze (Hours)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  step={0.5}
+                  value={snoozeHours}
+                  onChange={(e) => setSnoozeHours(Number(e.target.value))}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2 font-mono text-xs text-slate-100 focus:border-cyan-500/60 focus:outline-none"
                 />
               </div>

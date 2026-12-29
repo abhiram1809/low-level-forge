@@ -202,6 +202,8 @@ app.put('/api/coach/config', (req, res) => {
     codexModel: body.codexModel,
     minDailyMinutes: body.minDailyMinutes !== undefined ? Number(body.minDailyMinutes) : undefined,
     cooldownHours: body.cooldownHours !== undefined ? Number(body.cooldownHours) : undefined,
+    maxDailyAlerts: body.maxDailyAlerts !== undefined ? Number(body.maxDailyAlerts) : undefined,
+    snoozeHours: body.snoozeHours !== undefined ? Number(body.snoozeHours) : undefined,
     intensity: body.intensity,
     pollAnonymous: body.pollAnonymous,
   });
