@@ -11,10 +11,10 @@ export interface CoachAvatar3DInstance {
 }
 
 const moods = {
-  calm:    { level: 0, glow: 0x16f9bc, rim: 0x29dafa, core: 0xcafff7, speed: 0.24 },
+  calm:    { level: 0, glow: 0x20edb2, rim: 0x29dafa, core: 0xcafff7, speed: 0.24 },
   strict:  { level: 1, glow: 0xffb30b, rim: 0xff6826, core: 0xfff2a6, speed: 0.54 },
-  brutal:  { level: 2, glow: 0xff174d, rim: 0xde43ff, core: 0xffbd44, speed: 1.05 },
-  furious: { level: 3, glow: 0xff2308, rim: 0xff600b, core: 0xffed75, speed: 1.82 },
+  brutal:  { level: 2, glow: 0xfa44cc, rim: 0x9b67ff, core: 0xffd5fd, speed: 1.05 },
+  furious: { level: 3, glow: 0xff4054, rim: 0xff8637, core: 0xffed75, speed: 1.82 },
 };
 
 type Point = [number, number];
@@ -22,18 +22,12 @@ type Surface = (x: number, y: number) => number;
 const tau = 2 * Math.PI;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-// Shade in head space so the eyelids, iris masks and cheek inlays all follow
-// the actual surface. Pixel derivatives keep the line work legible in badges.
 const portraitVertex = `
   varying vec3 local, viewNormal, toEye;
-  #ifdef LUNA_HAIR
-    attribute vec3 strand;
-    varying vec3 fibre;
-  #endif
+  attribute vec3 strand;
+  varying vec3 fibre;
   void main() {
-    #ifdef LUNA_HAIR
-      fibre = strand;
-    #endif
+    fibre = strand;
     local = position;
     viewNormal = normalMatrix * normal;
     vec4 mv = modelViewMatrix * vec4(position, 1.);
@@ -41,20 +35,89 @@ const portraitVertex = `
     gl_Position = projectionMatrix * mv;
   }`;
 
+// Paint once in iris space. The red and green channels store the jewel and
+// crescent masks, blue holds the white reflections. Both eyes sample the same
+// mip chain, so tracking, blinks and palette transitions need no uploads.
+function paintIris() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  const radius = canvas.width/2;
+  ctx.translate(radius,radius);
+  ctx.scale(radius,radius);
+  function oval(x: number, y: number, w: number, h: number, fill: string | CanvasGradient) {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.ellipse(x,y,w,h,0,0,tau);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#000';
+  ctx.fillRect(-1,-1,2,2);
+  const jewel = ctx.createLinearGradient(0,-.86,0,.94);
+  jewel.addColorStop(0,'#090000');
+  jewel.addColorStop(.36,'#220000');
+  jewel.addColorStop(.62,'#890000');
+  jewel.addColorStop(.85,'#ff2200');
+  jewel.addColorStop(1,'#ff9900');
+  oval(0,0,.9,.93,jewel);
+  ctx.fillStyle = '#ff6700';
+  ctx.beginPath();
+  ctx.moveTo(-.79,.18);
+  ctx.bezierCurveTo(-.66,1.09,.66,1.09,.79,.18);
+  ctx.bezierCurveTo(.41,.71,-.41,.71,-.79,.18);
+  ctx.fill();
+  for (let i=-6;i<=6;i++) {
+    ctx.save();
+    ctx.rotate(i*.208);
+    oval(0,.72,.016,i%2 ? .068 : .125,'#ffcd0066');
+    ctx.restore();
+  }
+  oval(0,-.09,.47,.64,'#8d0000');
+  oval(0,-.13,.445,.61,'#040000');
+  const reflection = ctx.createLinearGradient(0,-.76,0,.075);
+  reflection.addColorStop(0,'#020000');
+  reflection.addColorStop(.71,'#090005');
+  reflection.addColorStop(1,'#230008');
+  oval(0,-.36,.8,.43,reflection);
+  oval(-.34,-.292,.253,.224,'#0000ff');
+  oval(.11,-.51,.09,.08,'#0000ff');
+  oval(-.49,.44,.074,.062,'#0000ff');
+  ctx.fillStyle = '#0000ff';
+  ctx.translate(.43,.31);
+  for (let i=0;i<4;i++) {
+    ctx.beginPath();
+    ctx.moveTo(0,-.214);
+    ctx.quadraticCurveTo(.027,-.026,.214,0);
+    ctx.lineTo(0,0);
+    ctx.fill();
+    ctx.rotate(Math.PI/2);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  return texture;
+}
+
 function faceMaterial(glow: THREE.Color, core: THREE.Color, rim: THREE.Color) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      glow: { value: glow }, core: { value: core }, rim: { value: rim },
-      gaze: { value: new THREE.Vector2() }, tension: { value: 0 }, blink: { value: 0 },
-    },
-    vertexShader: portraitVertex,
-    fragmentShader: `
-      varying vec3 local, viewNormal, toEye;
+  const skin = new THREE.MeshStandardMaterial({
+    color: 0xffe8de, metalness: .02, roughness: .78, toneMapped: false,
+  });
+  const uniforms = {
+    glow: { value: glow }, core: { value: core }, rim: { value: rim },
+    irisArt: { value: paintIris() }, gaze: { value: new THREE.Vector2() },
+    tension: { value: 0 }, blink: { value: 0 },
+  };
+  skin.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,uniforms);
+    shader.vertexShader = 'varying vec3 local;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nlocal = position;');
+    shader.fragmentShader = `
+      varying vec3 local;
       uniform vec3 glow, core, rim;
+      uniform sampler2D irisArt;
       uniform vec2 gaze;
       uniform float tension, blink;
       float ink(float d) {
-        float aa = max(.0008, fwidth(d)*.50);
+        float aa = max(.0008, fwidth(d)*.54);
         return 1. - smoothstep(-aa, aa, d);
       }
       float stroke(vec2 p, vec2 a, vec2 b, float radius) {
@@ -62,95 +125,92 @@ function faceMaterial(glow: THREE.Color, core: THREE.Color, rim: THREE.Color) {
         return ink(length(p-a-ab*clamp(dot(p-a,ab)/dot(ab,ab),0.,1.))-radius);
       }
       float blush(vec2 p) { return exp(-dot(p,p)); }
-      void main() {
-        vec3 n = normalize(viewNormal);
-        vec2 p = vec2(abs(local.x), local.y);
-        float edge = 1. - clamp(dot(n,normalize(toEye)),0.,1.);
-        float light = dot(n,normalize(vec3(.45,.65,.77)));
-        float shadow = smoothstep(.085,.33,p.y + .5*p.x*p.x);
-        vec3 col = mix(vec3(.44,.33,.46),vec3(1.,.854,.79),smoothstep(-.56,.65,light));
-        col *= 1.-.32*shadow;
-        col += rim * pow(edge,3.) * .75;
-        vec3 liner = vec3(.009,.005,.025);
+    ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      {
+        vec2 p = vec2(abs(local.x),local.y);
+        float edge = 1. - clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+        float shadow = smoothstep(.117,.35,p.y + .45*p.x*p.x);
+        vec3 col = mix(diffuse,outgoingLight,.3) + vec3(.068,.036,.024);
+        col = mix(col,vec3(.92,.45,.49),.45*edge+.4*shadow);
+        col += rim * pow(edge,3.) * .32;
+        vec3 liner = vec3(.019,.009,.038);
         float focus = smoothstep(0.,1.,tension);
         float glare = smoothstep(1.,2.,tension);
         float heat = smoothstep(2.,3.,tension);
+        float small = smoothstep(.013,.051,fwidth(local.y));
 
-        // Blush under the ceramic, stylized nose shadow and cheek panel joints.
-        col = mix(col,vec3(1.,.285,.345),.32*blush((p-vec2(.302,-.237))/vec2(.135,.063)));
-        col *= 1.-.29*blush((p-vec2(0.,-.279))/vec2(.027,.013));
-        col += .16*blush((p-vec2(.008,-.233))/vec2(.015,.028));
-        float joint = max(stroke(p,vec2(.56,-.135),vec2(.347,-.282),.005),
-                          stroke(p,vec2(.347,-.282),vec2(.277,-.49),.005));
-        col = mix(col,vec3(.115,.096,.17),joint*.76);
-        col = mix(col,liner,stroke(p,vec2(.357,-.254),vec2(.424,-.207),.019));
-        col = mix(col,glow,stroke(p,vec2(.359,-.254),vec2(.413,-.216),.010));
+        // Rosy cheeks, inset circuit trace and a tiny peach button nose.
+        vec2 cheek = p-vec2(.334,-.287);
+        col = mix(col,vec3(1.,.152,.241),(.56+.27*heat)*blush(cheek/vec2(.149,.077)));
+        for (int i=-1; i<=1; ++i) {
+          vec2 mark = cheek-vec2(.038*float(i),.0);
+          col = mix(col,vec3(.96,.081,.17),.79*stroke(mark,vec2(-.009,-.015),vec2(.009,.015),.005));
+        }
+        col = mix(col,vec3(.78,.29,.28),.45*blush((p-vec2(.0,-.285))/vec2(.025,.012)));
+        col += .17*blush((p-vec2(.0,-.263))/vec2(.017,.012));
+        float joint = max(stroke(p,vec2(.561,-.189),vec2(.405,-.323),.004),
+                          stroke(p,vec2(.405,-.323),vec2(.347,-.5),.004));
+        col = mix(col,vec3(.22,.076,.17),joint*.52);
+        col = mix(col,liner,stroke(p,vec2(.405,-.323),vec2(.454,-.281),.014));
+        col = mix(col,glow,stroke(p,vec2(.405,-.323),vec2(.454,-.281),.009));
 
-        // Mirrored almond lids. Close both curves onto the same smiling arc.
-        float x = (p.x-.231)/.168;
+        // Round lids converge onto a happy closed arc, independently of gaze.
+        float x = (p.x-.25)/.185;
         float u = clamp(x,-1.,1.);
         float arc = sqrt(max(.0,1.-u*u));
-        float small = smoothstep(.013,.05,fwidth(local.y));
-        float tilt = .018+.025*focus+.042*glare+.014*heat;
-        float top = -.062 + tilt*u + (.123-.051*focus-.012*glare+.023*heat)*arc;
-        top += (.021+.014*focus)*smoothstep(.72,1.,u);
-        float bottom = -.062 + tilt*u*(.62+.38*pow(abs(u),4.)) - (.109-.018*focus+.018*heat)*arc;
-        float closed = -.092+.02*u-.034*arc;
+        float tilt = -.009+.02*focus+.033*glare+.007*heat;
+        float height = .182-.03*focus-.032*glare+.019*heat;
+        float top = -.103 + tilt*u + height*arc;
+        float bottom = -.103 + tilt*u*pow(abs(u),4.) - (.133-.009*focus+.009*heat)*arc;
+        float closed = -.134+.074*(1.-u*u);
         top = mix(top,closed,blink);
         bottom = mix(bottom,closed,blink);
-        float eye = (1.-smoothstep(.84,1.,blink)) * ink(max(max(p.y-top,bottom-p.y),abs(p.x-.231)-.168));
-        vec3 sclera = mix(vec3(.51,.49,.66),vec3(1.),smoothstep(0.,.066,top-p.y));
+        float width = abs(p.x-.25)-.185;
+        float eye = (1.-smoothstep(.76,.97,blink)) * ink(max(max(p.y-top,bottom-p.y),width));
+        vec3 sclera = mix(vec3(.57,.48,.68),vec3(1.),smoothstep(.0,.077,top-p.y));
+        vec2 q = (vec2(local.x-sign(local.x)*.239,p.y+.081+.016*focus)-gaze)
+                 / (vec2(.148,.174)*(1.-.044*heat-.039*glare));
+        vec3 paint = texture2D(irisArt,q*.5+.5).rgb;
+        vec3 iris = liner*.62 + glow*paint.r + core*paint.g;
+        iris = mix(iris,vec3(1.),paint.b);
+        col = mix(col,mix(sclera,iris,ink(length(q)-1.)),eye);
 
-        vec2 q = (vec2(local.x-sign(local.x)*.22,p.y+.066)-gaze)
-                 / (vec2(.112,.139)*(1.-.11*heat-.055*glare));
-        float r = length(q);
-        float band = smoothstep(-.54,.88,q.y);
-        vec3 iris = mix(glow*1.18,glow*.037+liner,band);
-        iris += core * .45 * smoothstep(.38,.83,-q.y);
-        float radial = cos(26.*atan(q.y,q.x+.00001)+r*4.);
-        iris += core * (.32+.13*radial) * smoothstep(.32,.81,r) * max(-q.y,0.);
-        iris += glow * (1.-smoothstep(.01,.078,abs(r-.56))) * .56;
-        iris = mix(iris,liner,ink(length(q*vec2(1.21,1.))-.465));
-        iris = mix(iris,liner,ink(.845-r)*.93);
-        iris *= .32+.68*smoothstep(.0,.081,top-p.y);
-        iris += glow*(.15+.36*small)*smoothstep(.35,.65,r);
-        float glint = ink(length(q-vec2(-.365,.34-.12*focus))-.203);
-        glint = max(glint,ink(length(q-vec2(.39,-.46))-.107));
-        glint = max(glint,ink(length(q-vec2(.16,.51))-.069));
-        iris = mix(iris,vec3(1.),glint);
-        col = mix(col,mix(sclera,iris,ink(r-1.)),eye);
+        // Velvet lash line with two tapered flicks at the outer corner.
+        float lash = .005+.011*arc+.004*u+.005*small;
+        float upper = ink(max(abs(p.y-top-.33*lash)-lash,width));
+        float lower = ink(max(abs(p.y-bottom)-.004-.002*u,width));
+        float root = -.103+.83*tilt+.55*height;
+        vec2 wing = vec2(p.x-.404,p.y-mix(root,-.114,blink));
+        float flick = ink(max(abs(wing.y+.009-.063*wing.x-5.*wing.x*wing.x)-.021+.31*wing.x,
+                              max(-.011-wing.x,wing.x-.067)));
+        float tip = ink(max(abs(wing.y+.044-.099*wing.x)-.015+.23*wing.x,
+                            max(-.001-wing.x,wing.x-.059)))*(1.-blink);
+        col = mix(col,liner,max(max(upper,max(tip,flick)),lower*.58));
+        float b = clamp((p.x-.097)/.283,0.,1.);
+        float browY = .142+.031*sin(b*3.14159)-.012*b
+                    - (1.-b)*(.038*focus+.067*glare+.02*heat);
+        float weight = .003+.008*sin(pow(b,.73)*3.14159)+.003*small;
+        float brow = ink(max(abs(p.y-browY)-weight,abs(p.x-.2385)-.1415));
+        col = mix(col,vec3(.17,.078,.155),brow);
 
-        // Winged lashes, tapered lower lid, then independently articulated brows.
-        float lash = .015+.018*arc+.009*u+.007*glare+.011*small;
-        float upper = ink(max(abs(p.y-top-.35*lash)-lash*.67,abs(p.x-.231)-.168));
-        vec2 wing = vec2(p.x-.386,p.y+.062-mix(tilt+.04,-.018,blink));
-        float flick = ink(max(abs(wing.y-wing.x*.74-.004)-.027+.59*wing.x,
-                              max(-wing.x-.012,wing.x-.047)));
-        float lower = ink(max(abs(p.y-bottom)-.006-.003*u-.003*small,abs(p.x-.231)-.167));
-        col = mix(col,liner,max(max(upper,flick),lower*.76));
-        float browY = .126+.039*arc+.016*u - .029*focus-.028*glare-.017*heat
-                    + (.037*focus+.058*glare+.02*heat)*u;
-        float arch = clamp((p.x-.073)/.32,0.,1.);
-        float weight = (.018+.006*glare+.005*small)*(1.26-arch*arch*1.16);
-        weight *= .46+.54*smoothstep(0.,.14,arch);
-        float brow = ink(max(abs(p.y-browY)-weight,abs(p.x-.233)-.16));
-        col = mix(col,vec3(.042,.021,.059),brow);
-
-        // From an asymmetric smile to a downturned lip and an open battle cry.
-        float m = local.x/(.118-.019*focus+.034*heat);
-        float curve = -.386+(.039-.043*focus-.026*glare)*m*m+.015*m*(1.-focus);
-        curve += .004*abs(m)*(1.-glare);
-        float gap = .088*heat*sqrt(max(0.,1.-m*m));
-        float width = .011+.004*glare+.008*small-.008*pow(abs(m),4.);
-        float lip = ink(max(abs(p.y-curve)-gap-width, (abs(m)-1.)*.118));
-        vec3 mouth = mix(vec3(.069,.009,.034),vec3(.76,.106,.18),
-                         smoothstep(.016,.07,curve-p.y));
-        mouth = mix(mouth,vec3(1.,.93,.9),smoothstep(.48,.64,(p.y-curve)/max(.01,gap))*heat);
+        // Smile, pout, single fang and an open, rosy battle cry.
+        float halfLip = .085-.016*focus+.022*glare+.009*heat;
+        float m = local.x/halfLip;
+        float mid = -.388+.014*focus+.009*glare;
+        float curve = mid+(.032-.037*focus-.017*glare)*m*m;
+        float gap = (.021*glare+.047*heat)*sqrt(max(0.,1.-m*m));
+        float lip = ink(max(abs(p.y-curve)-gap-.009-.008*small+.004*m*m,p.x-halfLip));
+        vec3 mouth = mix(vec3(.117,.019,.046),vec3(1.,.196,.268),
+                         smoothstep(.012,.038,mid-p.y-.019*m*m));
+        float fang = ink(abs(local.x-.039)+.53*(curve+gap-p.y)-.022);
+        mouth = mix(mouth,vec3(1.,.964,.93),fang*glare*ink(p.y-curve-gap+.002));
         col = mix(col,mouth,lip);
-        gl_FragColor = vec4(col,1.);
-        #include <colorspace_fragment>
-      }`,
-  });
+        outgoingLight = col;
+      }
+      #include <opaque_fragment>
+    `);
+  };
+  return { skin, uniforms };
 }
 
 // Each lock is a tapered, flattened tube. The two extra coordinates describe
@@ -158,7 +218,6 @@ function faceMaterial(glow: THREE.Color, core: THREE.Color, rim: THREE.Color) {
 function hairMaterial(rim: THREE.Color, glow: THREE.Color) {
   return new THREE.ShaderMaterial({
     uniforms: { rim: { value: rim }, glow: { value: glow } },
-    defines: { LUNA_HAIR: 1 },
     vertexShader: portraitVertex,
     fragmentShader: `
       varying vec3 local, viewNormal, toEye, fibre;
@@ -168,19 +227,24 @@ function hairMaterial(rim: THREE.Color, glow: THREE.Color) {
         float edge = 1.-clamp(dot(n,normalize(toEye)),0.,1.);
         float light = dot(n,normalize(vec3(-.35,.68,.74)));
         float cut = fibre.x;
-        float streak = abs(cut-.49);
-        float sheen = abs(light-.89+.044*cos(cut*6.));
-        vec3 col = mix(vec3(.003,.003,.019),vec3(.048,.051,.154),smoothstep(-.42,.97,light));
-        col += vec3(.09,.1,.19) * (1.-smoothstep(.015,.088,sheen)) * smoothstep(.24,.58,n.z);
-        col += vec3(.044,.039,.086) * (1.-smoothstep(.008,.09,abs(cut+.58)));
-        float shine = abs(local.y-.399-.064*cut-.22*local.x*local.x);
-        col += vec3(.103,.114,.219)*(1.-smoothstep(.009,.049,shine))
-               * smoothstep(.3,.83,n.z) * smoothstep(.27,.51,local.z);
-        col *= 1.-.56*smoothstep(.65,1.,abs(cut));
-        col += rim * (.61*pow(edge,2.4) + .16*smoothstep(.84,.99,abs(cut)));
-        float tip = smoothstep(.62,.975,fibre.y);
-        float stripe = (1.-smoothstep(.052,.142,streak)) * smoothstep(.19,.66,fibre.y);
-        col += mix(rim,glow,tip*.6) * fibre.z * (1.12*stripe + tip*(1.11+.41*cut));
+        float crown = smoothstep(-.32,.79,local.y);
+        float diffuse = smoothstep(-.54,.91,light);
+        vec3 dusk = mix(vec3(.034,.026,.116),vec3(.167,.142,.36),crown);
+        vec3 lilac = mix(vec3(.175,.145,.45),vec3(.618,.567,.976),crown);
+        vec3 col = mix(dusk,lilac,diffuse);
+        // Broad satin reflection crossed by a broken band of fine highlights.
+        float sheen = abs(light-.89+.055*cos(cut*5.));
+        col += vec3(.147,.123,.135)*(1.-smoothstep(.01,.15,sheen))*smoothstep(.25,.75,n.z);
+        float shine = abs(local.y-.394-.04*cut-.31*local.x*local.x);
+        col += vec3(.29,.24,.25)*(1.-smoothstep(.005,.052,shine))
+              * smoothstep(.3,.84,n.z)*smoothstep(.2,.42,local.z);
+        col += vec3(.156,.119,.158)*(1.-smoothstep(.01,.065,abs(cut+.57)));
+        col *= 1.-.49*smoothstep(.6,.99,abs(cut));
+        col += mix(vec3(.4,.25,.56),rim,.54)*(.62*pow(edge,2.4));
+        float tip = smoothstep(.56,.98,fibre.y);
+        float stripe = (1.-smoothstep(.018,.088,abs(cut-.54))) * smoothstep(.22,.64,fibre.y);
+        col = mix(col,mix(rim,glow,tip),.85*fibre.z*tip);
+        col += glow * fibre.z * (.48*stripe+.24*tip);
         gl_FragColor = vec4(col,1.);
         #include <colorspace_fragment>
       }`,
@@ -214,8 +278,7 @@ function loft(rows: Section[] | Lock[], sides: number, dye?: number) {
       const sin = Math.sin(tau*i/sides), cos = Math.cos(tau*i/sides);
       if (dye === undefined) {
         const x = b*sin;
-        const nose = .062*Math.exp(-((x/.051)**2+((a+.238)/.066)**2))
-                   + .024*Math.exp(-((x/.057)**2+((a+.135)/.118)**2));
+        const nose = .014*Math.exp(-((x/.046)**2+((a+.267)/.038)**2));
         positions.push(x,a,lerp(d,c,.5+.5*cos)+nose*Math.max(0,cos));
       } else {
         positions.push(a+sin*d*Math.cos(angle),b+sin*d*Math.sin(angle),c+cos*depth);
@@ -245,6 +308,7 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
     return g;
   }
   const head = assembly(group, 'Gimbal');
+  head.scale.setScalar(1.085);
   const sculpt = assembly(head, 'Porcelain and fringe');
   const bust = assembly(group, 'Shoulder mantle');
   const halo = assembly(group, 'Orbital dial');
@@ -254,7 +318,7 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
   const glow = new THREE.MeshBasicMaterial({ color: initial.glow, toneMapped: false });
   const rim = new THREE.MeshBasicMaterial({ color: initial.rim, toneMapped: false });
   const core = new THREE.MeshBasicMaterial({ color: initial.core, toneMapped: false });
-  const skin = faceMaterial(glow.color,core.color,rim.color);
+  const { skin, uniforms } = faceMaterial(glow.color,core.color,rim.color);
 
   // Two soft studio strips give the satin metal readable edge reflections
   // without requiring an environment map in the host scene.
@@ -277,7 +341,7 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
   const basalt = metal(0x121b30, .37, .42);
   const steel = metal(0x425574, .48, .34);
   const alloy = metal(0x95acc9, .54, .29);
-  const pearl = metal(0xd4e4f5, .38, .31);
+  const pearl = metal(0xfff8ff, .16, .38);
   const rubber = new THREE.MeshBasicMaterial({ color: 0x070d19 });
 
   function mesh(parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material) {
@@ -349,10 +413,10 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
   }
 
   const face: Section[] = [
-    [-.624,0,.315,.315],[-.61,.075,.388,.191],[-.561,.179,.444,.02],
-    [-.463,.307,.482,-.17],[-.32,.449,.513,-.295],[-.158,.527,.547,-.399],
-    [.015,.557,.558,-.432],[.253,.548,.522,-.442],[.455,.463,.422,-.363],
-    [.571,.289,.277,-.234],[.637,0,.02,.02],
+    [-.591,0,.328,.328],[-.582,.092,.4,.203],[-.549,.193,.456,.042],
+    [-.468,.346,.509,-.17],[-.353,.49,.545,-.29],[-.23,.564,.566,-.383],
+    [-.077,.588,.579,-.428],[.103,.599,.572,-.461],[.28,.574,.526,-.46],
+    [.483,.473,.42,-.385],[.613,.289,.277,-.234],[.673,0,.02,.02],
   ];
   mesh(sculpt,loft(face,72),skin);
   const hair = hairMaterial(rim.color,glow.color);
@@ -362,12 +426,19 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
   }
 
   const cap = new THREE.SphereGeometry(1,48,36);
-  cap.scale(.629,.726,.561);
-  cap.translate(0,.018,-.096);
+  cap.scale(.667,.789,.601);
+  cap.translate(0,.017,-.114);
   const roots = new Float32Array(cap.attributes.position.count*3);
   cap.setAttribute('strand',new THREE.BufferAttribute(roots,3));
   mesh(sculpt,cap,hair);
   const mirror = (path: Point[]): Point[] => [...path, ...path.slice(1,-1).reverse().map(([x,y]):Point => [-x,y])];
+
+  const band: [number,number,number][] = [
+    [-.48,.496,.22],[-.276,.682,.251],[0,.712,.242],[.276,.682,.251],[.48,.496,.22],
+  ];
+  pipe(sculpt,basalt,band,.037);
+  pipe(sculpt,pearl,band.map(([x,y,z])=>[x,y+.009,z+.013]),.031);
+  pipe(sculpt,glow,band.map(([x,y,z])=>[x,y+.017,z+.042]),.008);
 
   for (const s of [-1,1]) {
     const side = assembly(sculpt,'Temple');
@@ -377,52 +448,70 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
       [.476,.418,.163,.164,.155],[.535,.122,.12,.14,.153],
       [.548,-.25,.063,.093,.102],[.466,-.535,.113,.001,.002]],.38);
     lock(side,[[.048,.652,.118,.034,.024],[.327,.496,.348,.146,.129],
-      [.476,.281,.347,.12,.134],[.524,.043,.297,.082,.123],
-      [.493,-.255,.281,.054,.064],[.574,-.432,.311,.001,.001]],.55);
+      [.476,.281,.347,.12,.134],[.550,.043,.297,.082,.123],
+      [.532,-.255,.281,.054,.064],[.574,-.432,.311,.001,.001]],.55);
     lock(side,[[.449,.03,-.09,.105,.175],[.486,-.251,-.107,.136,.165],
       [.438,-.501,-.064,.135,.093],[.313,-.698,-.016,.001,.002]],.45);
 
     const fringe = assembly(head,'Temple curl');
-    fringe.position.set(s*.461,.217,.348);
+    fringe.position.set(s*.518,.217,.379);
     fringe.scale.x = s;
     locks.push(fringe);
     lock(fringe,[[.009,.084,-.025,.057,.056],[.007,-.144,.039,.061,.082],
-      [.002,-.369,.026,.053,.075],[-.008,-.569,.008,.064,.069],
-      [.019,-.751,.047,.056,.053],[.102,-.813,.079,.001,.001]],1.02);
+      [.009,-.369,.026,.063,.075],[-.011,-.569,.008,.063,.069],
+      [-.05,-.704,.047,.049,.053],[-.126,-.781,.079,.001,.001]],1.02);
     lock(fringe,[[.044,-.159,-.028,.032,.048],[.058,-.424,-.019,.037,.064],
-      [.086,-.62,.007,.033,.049],[.164,-.718,.019,.001,.002]],.75);
+      [.063,-.62,.007,.043,.049],[.021,-.745,.019,.001,.002]],.75);
 
     // Root cuffs stay attached to the skull. The tails pivot behind them.
     const tail = assembly(head,'Ribboned twin tail');
-    tail.position.set(s*.543,.385,-.197);
+    tail.position.set(s*.602,.318,-.21);
     tail.scale.x = s;
     tails.push(tail);
-    lock(tail,[[.008,.014,-.013,.059,.084],[.183,.11,-.072,.13,.131],
-      [.324,-.065,-.12,.121,.177],[.324,-.389,-.106,.13,.172],
-      [.318,-.687,-.069,.108,.123],[.221,-.902,.002,.062,.065],
-      [.092,-.985,.089,.002,.002]],1.04);
-    lock(tail,[[.073,.009,.028,.077,.077],[.212,-.089,.019,.122,.121],
-      [.247,-.348,.009,.092,.137],[.266,-.544,.047,.076,.095],
-      [.198,-.772,.113,.052,.066],[.107,-.823,.183,.002,.002]],.92);
-    lock(tail,[[.091,.052,-.12,.039,.053],[.271,-.03,-.19,.071,.086],
-      [.405,-.293,-.162,.084,.09],[.438,-.539,-.128,.053,.07],
-      [.407,-.715,-.075,.001,.001]],.73);
-    plate(side,basalt,[[.46,.439],[.574,.546],[.714,.39],[.63,.267]],-.012,.27,.015);
-    plate(side,glow,[[.522,.467],[.549,.497],[.688,.348],[.664,.316]],.02,.038,.005);
+    lock(tail,[[.008,.014,-.013,.059,.084],[.18,.094,-.072,.156,.131],
+      [.291,-.082,-.12,.155,.177],[.282,-.398,-.106,.142,.172],
+      [.208,-.706,-.069,.115,.123],[.098,-.887,.002,.064,.065],
+      [-.009,-1.003,.089,.002,.002]],1.04);
+    lock(tail,[[.073,.009,.028,.077,.077],[.211,-.103,.019,.124,.121],
+      [.212,-.349,.009,.098,.137],[.192,-.56,.047,.082,.095],
+      [.107,-.74,.113,.055,.066],[.003,-.789,.183,.002,.002]],.92);
+    lock(tail,[[.091,.052,-.12,.039,.053],[.271,-.03,-.19,.076,.086],
+      [.371,-.293,-.162,.082,.09],[.399,-.539,-.128,.052,.07],
+      [.313,-.742,-.075,.001,.001]],.73);
 
-    // Swept titanium ears with inset illuminated channels.
-    const blade: Point[] = [[.433,.316],[.492,.566],[.665,.745],
-      [.703,.716],[.659,.377],[.575,.229]];
-    plate(side,basalt,blade,.147,.188,.013);
-    plate(side,pearl,[[.458,.337],[.513,.559],[.664,.719],
-      [.643,.45],[.571,.288]],.165,.046,.006);
-    plate(side,steel,[[.504,.34],[.548,.545],[.647,.675],[.612,.431],[.571,.324]],.179,.028,.006);
-    plate(side,rim,[[.53,.367],[.56,.532],[.627,.631],[.595,.445],[.566,.356]],.189,.013,.003);
-    plate(side,core,[[.542,.389],[.571,.53],[.598,.566],[.573,.443]],.194,.009,.001);
+    lock(tail,[[.134,-.033,.024,.041,.032],[.301,-.157,.019,.059,.069],
+      [.326,-.368,.013,.051,.062],[.29,-.599,.039,.048,.052],
+      [.193,-.806,.068,.028,.041],[.082,-.881,.128,.001,.001]],.86);
+
+    // Twin ribbon loops clasp the tails behind each ear.
+    const cuff = assembly(side,'Ribbon clasp');
+    cuff.position.set(.698,.319,.202);
+    cuff.rotation.z = -.32;
+    for (const direction of [-1,1]) {
+      const loop = assembly(cuff,'Loop');
+      loop.scale.y = direction;
+      plate(loop,basalt,[[-.041,.01],[-.016,.138],[.077,.177],[.093,.081],[.03,.005]],.01,.095,.012);
+      plate(loop,glow,[[-.03,.019],[-.007,.128],[.066,.157],[.077,.085],[.026,.011]],.024,.019,.006);
+      plate(loop,pearl,[[.007,.032],[.026,.121],[.055,.131],[.048,.083]],.031,.011,.002);
+    }
+    mesh(cuff,new THREE.OctahedronGeometry(.071),core).position.z = .043;
+
+    // Pearl ears sit in front of the crown so their lit insets stay visible.
+    const ear = assembly(side,'Ear');
+    ear.position.set(.47,.51,.291);
+    ear.rotation.y = .25;
+    const blade: Point[] = [[-.209,.029],[.078,.255],[.113,.256],
+      [.151,.213],[.182,-.128],[.111,-.166]];
+    plate(ear,basalt,blade,.068,.15,.018);
+    plate(ear,pearl,blade,.092,.047,.009);
+    plate(ear,steel,[[-.133,.027],[.085,.209],[.108,.193],[.137,-.072]],.107,.029,.007);
+    plate(ear,glow,[[-.093,.029],[.074,.166],[.091,.155],[.11,-.042]],.12,.014,.004);
+    plate(ear,core,[[-.034,.028],[.067,.117],[.076,.003]],.126,.009,.002);
 
     const pod = assembly(side,'Receiver');
-    pod.position.set(.568,-.055,.112);
-    pod.rotation.y = .69;
+    pod.position.set(.615,-.08,.128);
+    pod.scale.setScalar(.88);
+    pod.rotation.y = .57;
     const pad: Point[] = [[-.126,.111],[-.063,.19],[.081,.187],[.148,.093],
       [.14,-.086],[.062,-.179],[-.068,-.179],[-.141,-.103]];
     plate(pod,rubber,pad,.084,.217,.021);
@@ -437,12 +526,12 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
 
     const bank = assembly(head, 'Radiator');
     bank.scale.x = s;
-    bank.position.set(s*.589,.051,.071);
+    bank.position.set(s*.604,.048,.24);
     vanes.push(bank);
     for (let j=0; j<3; j++) {
       const fin = assembly(bank,'Louver');
       fin.rotation.z = -.35*j;
-      const len = .451 - j*.039;
+      const len = .414 - j*.043;
       plate(fin,steel,[[-.052,0],[-.052,len*.69],[.032,len],[.051,len*.47],[.042,0]],
         .021,.079,.009);
       plate(fin,glow,[[-.039,.079],[-.033,len*.69],[.027,len*.956],[.026,len*.43],[.013,.079]],
@@ -452,24 +541,30 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
   }
 
   // Broad asymmetrical bangs, with a narrow forelock crossing the part.
-  lock(sculpt,[[.137,.647,.069,.051,.034],[-.069,.572,.353,.144,.129],
+  lock(sculpt,[[.137,.647,.069,.051,.034],[-.069,.571,.353,.129,.122],
     [-.282,.411,.437,.161,.117],[-.415,.207,.413,.092,.086],
     [-.497,-.038,.422,.002,.002]],.52);
-  lock(sculpt,[[.113,.644,.067,.061,.036],[.038,.513,.439,.159,.116],
-    [-.109,.344,.542,.126,.095],[-.274,.23,.506,.082,.069],
+  lock(sculpt,[[.113,.644,.067,.061,.036],[.038,.526,.439,.159,.122],
+    [-.105,.394,.542,.113,.095],[-.274,.275,.506,.071,.069],
     [-.434,.074,.431,.002,.002]],.28);
-  lock(sculpt,[[.111,.66,.071,.059,.035],[.255,.53,.369,.148,.135],
+  lock(sculpt,[[.111,.66,.071,.059,.035],[.255,.554,.369,.148,.135],
     [.326,.367,.463,.154,.133],[.401,.202,.434,.103,.106],
     [.48,.026,.388,.001,.001]],.38);
   lock(sculpt,[[.136,.629,.179,.042,.037],[.183,.439,.508,.096,.095],
-    [.235,.297,.566,.079,.069],[.362,.145,.508,.002,.002]],.13);
-  lock(sculpt,[[.146,.642,.155,.036,.029],[.103,.49,.503,.09,.107],
+    [.235,.323,.566,.079,.069],[.405,.152,.485,.002,.002]],.13);
+  lock(sculpt,[[.146,.642,.155,.036,.029],[.103,.515,.497,.09,.107],
     [.043,.337,.564,.101,.102],[-.004,.203,.598,.067,.062],
     [.018,.05,.607,.001,.001]],.34);
 
+  lock(sculpt,[[-.037,.566,.41,.017,.02],[-.109,.409,.595,.058,.063],
+    [-.224,.299,.583,.051,.041],[-.31,.182,.528,.001,.001]],.14);
+  lock(sculpt,[[.051,.475,.546,.028,.041],[.026,.32,.637,.038,.056],
+    [-.055,.218,.622,.032,.033],[-.076,.098,.609,.001,.001]],.14);
+
   // Raised crescent clip with a floating four-point north star.
   const clip = assembly(sculpt,'Luna');
-  clip.position.set(.293,.398,.605);
+  clip.position.set(.315,.375,.614);
+  clip.scale.setScalar(.8);
   clip.rotation.set(-.47,.49,.13);
   const moon = new THREE.Shape();
   moon.moveTo(.047,.139);
@@ -481,6 +576,19 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
   plate(clip,core,[[.067,.112],[.085,.066],[.13,.048],[.085,.03],
     [.067,-.019],[.05,.03],[.003,.048],[.05,.066]],.041,.038,.002);
 
+  // Four rounded corners of the manga anger mark stand proud of the bangs.
+  const flare = assembly(head,'Temper');
+  flare.position.set(-.338,.354,.654);
+  const coral = new THREE.MeshBasicMaterial({ color: 0xff2b51, toneMapped: false });
+  for (let i=0; i<4; i++) {
+    const corner = assembly(flare,'Vein');
+    corner.rotation.z = i*Math.PI/2;
+    const bend: [number,number,number][] = [
+      [.022,.122,0],[.03,.072,0],[.055,.04,0],[.115,.022,0],
+    ];
+    pipe(corner,pearl,bend,.026);
+    pipe(corner,coral,bend.map(([x,y])=>[x,y,.016]),.019);
+  }
   const boom: [number,number,number][] = [[-.673,-.155,.239],[-.648,-.291,.365],
     [-.505,-.414,.539],[-.334,-.438,.615],[-.236,-.422,.648]];
   pipe(sculpt,rubber,boom,.019);
@@ -489,67 +597,68 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
     [-.271,-.462],[-.303,-.447]],.686,.072,.009);
   plate(sculpt,glow,[[-.254,-.418],[-.202,-.41],[-.207,-.434],[-.253,-.44]],.694,.013,.003);
 
-  // Neck seals, articulated collar, swept shoulder shells and reactor.
-  shell(bust,rubber,[[-.708,.217,.216,-.207],[-.536,.162,.158,-.159],[-.221,.159,.165,-.163]]);
+  // Floating neck seals and a pearl-trimmed bow around the lunar crystal.
+  shell(bust,pearl,[[-.746,.218,.204,-.21],[-.549,.172,.176,-.16],[-.294,.16,.164,-.16]]);
   for (let i=0; i<3; i++) {
-    const band = arc(bust,i===1 ? glow : steel,.164,.017);
-    band.rotation.x = Math.PI/2;
-    band.position.y = -.435 - i*.046;
+    const seal = arc(bust,i===1 ? glow : basalt,.179,.013);
+    seal.rotation.x = Math.PI/2;
+    seal.position.y = -.524 - i*.038;
   }
-  const chest: Surface = (x,y) => .421 - .53*x*x - .68*(y+.645)**2;
-  plate(bust,basalt,mirror([[0,-.614],[.439,-.37],[.683,-.452],[.709,-.687],
-    [.464,-.848],[.214,-.94],[0,-.963]]),chest,.378,.024);
+  const chest: Surface = (x,y) => .346 - .57*x*x - .78*(y+.71)**2;
+  plate(bust,basalt,mirror([[0,-.69],[.26,-.574],[.514,-.619],[.69,-.824],
+    [.44,-.957],[.224,-1.002],[0,-1.013]]),chest,.348,.023);
   for (const s of [-1,1]) {
-    const side = assembly(bust,'Pauldron');
+    const side = assembly(bust,'Collar');
     side.scale.x = s;
-    plate(side,steel,[[.197,-.55],[.341,-.374],[.422,-.342],[.532,-.452],
-      [.488,-.592],[.147,-.776],[.061,-.662]],chest,.326,.021);
-    plate(side,basalt,[[.11,-.642],[.354,-.424],[.411,-.384],[.432,-.421],
-      [.419,-.502],[.163,-.695]],(x,y)=>chest(x,y)+.032,.199,.011);
-    plate(side,rim,[[.154,-.647],[.365,-.476],[.402,-.429],[.39,-.501],[.18,-.682]],
-      (x,y)=>chest(x,y)+.043,.032,.004);
-    plate(side,alloy,[[.443,-.5],[.552,-.351],[.71,-.37],[.849,-.451],
-      [.898,-.545],[.78,-.671],[.586,-.743],[.477,-.69]],chest,.25,.021);
-    plate(side,pearl,[[.47,-.5],[.572,-.369],[.702,-.39],[.862,-.491],
-      [.695,-.484],[.54,-.579]],(x,y)=>chest(x,y)+.026,.051,.009);
-    plate(side,basalt,[[.523,-.633],[.694,-.51],[.882,-.529],[.763,-.659],[.603,-.716]],
-      (x,y)=>chest(x,y)+.031,.052,.009);
-    for (let i=0; i<3; i++) {
-      const x = .601+.062*i, y = -.654+.032*i;
-      plate(side,i===2 ? core : glow,[[x,y],[x+.03,y+.055],[x+.062,y+.07],[x+.033,y+.015]],
-        (x,y)=>chest(x,y)+.041,.013,.002);
-    }
-    plate(side,steel,[[.057,-.726],[.43,-.557],[.459,-.72],[.334,-.818],
-      [.131,-.883]],(x,y)=>chest(x,y)+.044,.119,.013);
-    plate(side,alloy,[[.127,-.751],[.42,-.599],[.366,-.698],[.201,-.802]],
-      (x,y)=>chest(x,y)+.059,.024,.006);
+    plate(side,pearl,[[.405,-.61],[.554,-.57],[.68,-.618],[.773,-.787],
+      [.554,-.906],[.421,-.861]],(x,y)=>chest(x,y)+.029,.199,.031);
+    plate(side,steel,[[.481,-.837],[.584,-.682],[.685,-.668],[.757,-.799],
+      [.553,-.911]],(x,y)=>chest(x,y)+.061,.077,.014);
+    plate(side,glow,[[.528,-.84],[.616,-.711],[.671,-.708],[.575,-.847]],
+      (x,y)=>chest(x,y)+.081,.019,.007);
+    plate(side,basalt,[[.058,-.666],[.296,-.486],[.38,-.513],[.369,-.684],
+      [.163,-.801]],(x,y)=>chest(x,y)+.046,.24,.017);
+    plate(side,pearl,[[.073,-.671],[.294,-.507],[.352,-.531],[.107,-.726]],
+      (x,y)=>chest(x,y)+.069,.052,.008);
+    plate(side,glow,[[.098,-.744],[.351,-.557],[.343,-.603],[.127,-.775]],
+      (x,y)=>chest(x,y)+.069,.021,.002);
+
+    const wing: Point[] = [[.051,-.744],[.258,-.667],[.303,-.697],[.29,-.87],
+      [.235,-.893],[.05,-.823]];
+    plate(side,alloy,wing,(x,y)=>chest(x,y)+.127,.127,.015);
+    plate(side,basalt,wing,(x,y)=>chest(x,y)+.145,.055,.005);
+    plate(side,rim,[[.101,-.777],[.257,-.713],[.259,-.755],[.127,-.793]],
+      (x,y)=>chest(x,y)+.153,.014,.002);
+    plate(side,pearl,[[.105,-.809],[.235,-.852],[.273,-.839],[.242,-.883]],
+      (x,y)=>chest(x,y)+.156,.032,.003);
   }
-  const kite: Point[] = [[0,-.559],[.166,-.703],[0,-.898],[-.166,-.703]];
-  for (const [scale,mat,z] of [[1,alloy,.475],[.87,basalt,.495],[.65,glow,.51],[.39,core,.53]] as const) {
-    plate(bust,mat,kite.map(([x,y])=>[x*scale,(y+.716)*scale-.716]),z,.064,.009);
+  const kite: Point[] = [[0,-.621],[.141,-.774],[0,-.943],[-.141,-.774]];
+  for (const [scale,mat,z] of [[1,pearl,.495],[.86,basalt,.51],[.71,glow,.526]] as const) {
+    plate(bust,mat,kite.map(([x,y])=>[x*scale,(y+.776)*scale-.776]),z,.064,.007);
   }
+  const charm = assembly(bust,'Moonstone');
+  charm.position.set(0,-.775,.537);
+  charm.scale.setScalar(.389);
+  plate(charm,core,moon,.018,.024,.003);
   const reactor = new THREE.PointLight(initial.glow,.084,.84,1.6);
   reactor.position.set(0,-.552,.661);
   group.add(reactor);
 
   halo.position.set(0,.055,-.63);
-  halo.scale.setScalar(1.145);
-  arc(halo,steel,1.065,.019);
-  arc(halo,rim,1.065,.009).position.z = .018;
+  halo.scale.setScalar(1.258);
+  arc(halo,steel,1.065,.011);
+  arc(halo,rim,1.065,.008).position.z = .025;
   for (let i=0; i<3; i++) {
     const a = i*tau/3;
-    arc(dial,glow,1.009,.009,a+.13,1.37);
-    arc(dial,core,1.01,.013,a+1.57,.124);
-    for (let j=0; j<5; j++) {
-      arc(dial,glow,1.009,.014,a+1.77+j*.058,.019);
-    }
+    arc(dial,glow,1.027,.006,a+.13,1.37);
+    arc(dial,core,1.027,.01,a+1.57,.124);
   }
   const nodes = [0,1,2].map(i => {
     const satellite = assembly(dial,'Tensor node');
     const a = i*tau/3;
-    satellite.position.set(1.028*Math.cos(a),1.028*Math.sin(a),.055);
-    mesh(satellite,new THREE.OctahedronGeometry(.073),steel);
-    mesh(satellite,new THREE.OctahedronGeometry(.055),core).position.z = .049;
+    satellite.position.set(1.046*Math.cos(a),1.046*Math.sin(a),.055);
+    mesh(satellite,new THREE.OctahedronGeometry(.047),steel);
+    mesh(satellite,new THREE.OctahedronGeometry(.035),core).position.z = .049;
     return satellite;
   });
 
@@ -595,6 +704,7 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
     });
   }
   batch(sculpt);
+  batch(flare);
   for (const part of [...locks,...tails]) batch(part);
   batch(bust);
   for (const fin of vanes) batch(fin);
@@ -630,12 +740,13 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
     haze.renderOrder = 1;
     return haze;
   }
-  aura(halo,rim.color,1.113,.44,true).position.z = .032;
-  const corona = aura(head,glow.color,.244,.49);
-  corona.position.set(.288,.398,.679);
+  aura(halo,rim.color,1.113,.44,true).position.z = .041;
+  const corona = aura(head,glow.color,.19,.32);
+  corona.position.set(.315,.375,.679);
   corona.rotation.set(-.47,.49,.13);
-  const bloom = aura(group,glow.color,.216,.57);
-  bloom.position.set(0,-.716,.56);
+  aura(flare,coral.color,.213,.52).position.z = .041;
+  const bloom = aura(group,glow.color,.216,.41);
+  bloom.position.set(0,-.776,.56);
   const sparks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),glow,12);
   const spark = new THREE.Object3D();
   // Instances move through the entire ring. Use a fixed bound for culling.
@@ -645,7 +756,6 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
   let level: number = initial.level, speed: number = initial.speed;
   let last: number | undefined, orbit = .54, breath = 0;
   let px = 0, py = 0;
-  const uniforms = skin.uniforms;
   function update(elapsed: number, mood: CoachMood, pointer?: { x: number; y: number }) {
     const dt = last === undefined ? 0 : clamp(elapsed-last,0,.1);
     last = elapsed;
@@ -665,9 +775,9 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
     const strike = smoothstep(level,1,2);
     const jitter = heat*.006*Math.sin(71*elapsed);
     const tilt = strike*(.07+.024*Math.sin(breath*1.7));
-    head.position.set(jitter,.194+.012*inhale-.012*strike,.029*strike);
+    head.position.set(jitter,.116+.012*inhale-.012*strike,.029*strike);
     head.rotation.set(.058*strike-.102*py+.016*inhale+jitter,
-      .179*px+.032*Math.sin(.69*breath),tilt-.031*px+jitter);
+      .155*px+.026*Math.sin(.69*breath),tilt-.031*px+jitter);
     bust.position.y = .008*inhale;
     bust.rotation.y = px*.064;
     halo.rotation.set(.057+.025*Math.sin(orbit),-.083+.05*Math.cos(orbit),0);
@@ -678,8 +788,10 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
     uniforms.blink.value = 1 - smoothstep(Math.abs(elapsed%4.9-4.56),.019,.122);
     tails.forEach((tail,i) => {
       const sway = Math.sin(breath*.91+i*.63);
-      tail.rotation.z = (i ? 1 : -1)*(.059*sway-.047*strike)-px*.05;
-      tail.rotation.x = .066*Math.sin(breath+i*.48)-py*.06;
+      // Tuck the near tail in as the head turns toward the edge of the badge.
+      tail.rotation.z = (i ? 1 : -1)*(.077*sway-.019*strike)+head.rotation.y*.31;
+      tail.position.y = .318+.022*Math.sin(breath*1.82+i*.63);
+      tail.rotation.x = .084*Math.sin(breath+i*.48)-py*.06;
       locks[i].rotation.z = (i ? 1 : -1)*(.024*sway+.021*strike)-px*.036;
     });
     sparks.visible = heat>.02;
@@ -701,7 +813,10 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
       bank.scale.y = .18 + heat*(.82+.036*Math.sin(elapsed*24+i));
       bank.rotation.z = (i===0 ? 1 : -1)*(.56+.18*heat+jitter);
     });
-    bloom.position.y = bust.position.y-.716;
+    flare.visible = heat > .04;
+    flare.scale.setScalar(heat*(1+.074*Math.sin(elapsed*11)));
+    flare.rotation.z = -.24+.069*Math.sin(elapsed*9);
+    bloom.position.y = bust.position.y-.776;
     reactor.color.copy(glow.color);
     reactor.intensity = .052+.011*inhale+heat*(.108+.042*Math.sin(elapsed*33));
   }
@@ -718,6 +833,7 @@ export function buildCoachAvatar3DAstra(initialMood: CoachMood): CoachAvatar3DIn
         }
       });
       materials.forEach(material => material.dispose());
+      uniforms.irisArt.value.dispose();
       sparks.dispose();
       reactor.dispose();
       group.clear();
