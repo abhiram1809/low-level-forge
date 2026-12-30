@@ -259,7 +259,7 @@ function buildSnapshot(db, cfg, curriculum, getRecommendedNextProblems) {
   }
 
   const completedRows = db
-    .prepare("SELECT problem_id FROM problem_progress WHERE status = 'completed'")
+    .prepare("SELECT problem_id, completed_at FROM problem_progress WHERE status = 'completed'")
     .all();
   const completedIds = new Set(completedRows.map((r) => r.problem_id));
 
@@ -274,14 +274,23 @@ function buildSnapshot(db, cfg, curriculum, getRecommendedNextProblems) {
   }
 
   const allProblems = [...curriculum, ...customProblems];
+  const problemById = new Map(allProblems.map((p) => [p.id, p]));
+  const todayCompletedIds = completedRows
+    .filter((r) => r.completed_at && getLocalDateString(new Date(r.completed_at), cfg.timeZone) === today)
+    .map((r) => r.problem_id);
+  const todayCompletedTitles = todayCompletedIds
+    .map((id) => problemById.get(id)?.title || id);
+  const todayProblemsCompleted = Math.max(todayRow.problems_completed, todayCompletedIds.length);
+  const effectiveGoalMet = todayRow.practice_seconds >= minSeconds || todayProblemsCompleted > 0;
   const recommended = getRecommendedNextProblems(completedIds, allProblems, 3);
 
   return {
     today,
     todayMinutes: Math.round((todayRow.practice_seconds / 60) * 10) / 10,
     todaySeconds: todayRow.practice_seconds,
-    todayProblemsCompleted: todayRow.problems_completed,
-    goalMet,
+    todayProblemsCompleted,
+    todayCompletedTitles,
+    goalMet: effectiveGoalMet,
     currentStreak,
     totalCompleted: completedIds.size,
     totalProblems: allProblems.length,
@@ -303,22 +312,37 @@ function buildFallbackPayload(snapshot, cfg, alertContext) {
 
   const first = picks[0];
   const { slot, alertNumber, maxDailyAlerts, allowSnooze, snoozedEarlierToday } = alertContext;
-  const isEscalation = slot === 'escalation';
-  const alertTag = isEscalation
-    ? '10:30 PM FINAL ESCALATION'
-    : slot === 'evening'
-      ? `9:00 PM · Alert ${alertNumber}/${maxDailyAlerts}`
-      : `12:00 PM · Alert ${alertNumber}/${maxDailyAlerts}`;
+  const alreadySubmittedToday = snapshot.todayProblemsCompleted > 0;
+  const isEscalation = slot === 'escalation' && !alreadySubmittedToday;
+  const alertTag = alreadySubmittedToday
+    ? 'BONUS ROUND CHECK-IN'
+    : isEscalation
+      ? '10:30 PM FINAL ESCALATION'
+      : slot === 'evening'
+        ? `9:00 PM · Alert ${alertNumber}/${maxDailyAlerts}`
+        : `12:00 PM · Alert ${alertNumber}/${maxDailyAlerts}`;
 
-  const headline = isEscalation
-    ? `10:30 PM AND ZERO SUBMISSIONS TODAY. UNACCEPTABLE.`
-    : snoozedEarlierToday
-      ? `9:00 PM (${alertTag}): You promised "later today" — ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m logged.`
-      : cfg.intensity === 'brutal'
-        ? `ZERO EXCUSES (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`
-        : `Daily Forging Check (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`;
+  const solvedTodayList =
+    snapshot.todayCompletedTitles && snapshot.todayCompletedTitles.length > 0
+      ? snapshot.todayCompletedTitles.join(', ')
+      : `${snapshot.todayProblemsCompleted} problem(s)`;
 
-  const roastLines = isEscalation
+  const headline = alreadySubmittedToday
+    ? `LOCKED IN (${snapshot.todayProblemsCompleted} submitted · ${snapshot.todayMinutes}m) — Ready for a bonus rep?`
+    : isEscalation
+      ? `10:30 PM AND ZERO SUBMISSIONS TODAY. UNACCEPTABLE.`
+      : snoozedEarlierToday
+        ? `9:00 PM (${alertTag}): You promised "later today" — ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m logged.`
+        : cfg.intensity === 'brutal'
+          ? `ZERO EXCUSES (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`
+          : `Daily Forging Check (${alertTag}): ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min logged today.`;
+
+  const roastLines = alreadySubmittedToday
+    ? [
+        `Respect — you already submitted ${solvedTodayList} today and logged ${snapshot.todayMinutes}/${cfg.minDailyMinutes} min (${snapshot.currentStreak}d streak, ${snapshot.totalCompleted}/${snapshot.totalProblems} total solved).`,
+        `Today's floor is cleared, so no scolding — but the people pulling top quant & GPU infra comps don't stop at the minimum. Queue up your next unlocked target or stack a bonus rep:\n${pickList}`,
+      ]
+    : isEscalation
     ? [
         `IT IS PAST 10:30 PM AND YOU STILL HAVE ZERO SUBMISSIONS TODAY. You blew past the 12:00 PM check-in AND you ignored the 9:00 PM warning. Streak: ${snapshot.currentStreak}d. Solved: ${snapshot.totalCompleted}/${snapshot.totalProblems}.`,
         `Are you actually serious about getting rich building CUDA, Triton, and HFT systems, or are you just cosplaying as an engineer? Every single night you end with 0 submissions is another day you stay broke while disciplined engineers take the seats you want.`,
@@ -348,26 +372,30 @@ function buildFallbackPayload(snapshot, cfg, alertContext) {
   const pollOptions = picks.map((p) =>
     truncate(`${p.track.toUpperCase()}: ${p.title} (${p.estimatedMinutes}m)`, 100)
   );
-  if (allowSnooze) {
+  if (allowSnooze && !alreadySubmittedToday) {
     pollOptions.push('Later today — remind me tonight (9:00 PM)');
   }
   pollOptions.push(
-    isEscalation
-      ? 'Admit I wasted the entire day (0 submissions)'
-      : cfg.intensity === 'brutal'
-        ? 'Stay broke & make excuses today'
-        : 'Skip today and break my streak'
+    alreadySubmittedToday
+      ? 'Call it a win today — pick up tomorrow'
+      : isEscalation
+        ? 'Admit I wasted the entire day (0 submissions)'
+        : cfg.intensity === 'brutal'
+          ? 'Stay broke & make excuses today'
+          : 'Skip today and break my streak'
   );
 
   return {
     headline,
     roastMessage: roastLines.join('\n\n'),
     pollQuestion: truncate(
-      isEscalation
-        ? `10:30 PM — ZERO SUBMISSIONS. Which problem are you submitting BEFORE MIDNIGHT?`
-        : first
-          ? `[${alertTag}] ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m today. Which kernel are you shipping${allowSnooze ? ' (or pushing to 9:00 PM)' : ' right now'}?`
-          : `[${alertTag}] Zero reps logged today. What are you locking in on?`,
+      alreadySubmittedToday
+        ? `Goal locked (${snapshot.todayProblemsCompleted} solved · ${snapshot.todayMinutes}m). Stacking a bonus problem or queueing tomorrow's?`
+        : isEscalation
+          ? `10:30 PM — ZERO SUBMISSIONS. Which problem are you submitting BEFORE MIDNIGHT?`
+          : first
+            ? `[${alertTag}] ${snapshot.todayMinutes}/${cfg.minDailyMinutes}m today. Which kernel are you shipping${allowSnooze ? ' (or pushing to 9:00 PM)' : ' right now'}?`
+            : `[${alertTag}] Zero reps logged today. What are you locking in on?`,
       300
     ),
     pollOptions: pollOptions.slice(0, 5),
@@ -378,16 +406,23 @@ function buildFallbackPayload(snapshot, cfg, alertContext) {
 
 function buildCodexPrompt(snapshot, cfg, alertContext) {
   const { slot, alertNumber, maxDailyAlerts, allowSnooze, snoozedEarlierToday } = alertContext;
-  const isEscalation = slot === 'escalation';
+  const alreadySubmittedToday = snapshot.todayProblemsCompleted > 0;
+  const isEscalation = slot === 'escalation' && !alreadySubmittedToday;
+  const solvedTodayText =
+    snapshot.todayCompletedTitles && snapshot.todayCompletedTitles.length > 0
+      ? snapshot.todayCompletedTitles.join(', ')
+      : 'none yet';
 
-  const toneGuide = isEscalation
-    ? 'MAXIMUM FURY / REALLY, REALLY MAD accountability coach! It is past 10:30 PM and the user has ZERO submissions all day after ignoring both the 12:00 PM and 9:00 PM alerts. Be visibly furious, sharp, cutting, zero patience, zero sympathy — chew them out for throwing away an entire day while staying broke instead of mastering CUDA/Triton/Quant/HFT, and demand they submit ONE problem before midnight right now!'
-    : {
-        firm: 'Direct, focused, no fluff accountability coach.',
-        strict: 'Blunt, demanding engineering mentor who does not tolerate excuses.',
-        brutal:
-          'Ruthless, uncompromising, darkly funny strict performance coach. Explicitly channel the energy of: "you haven\'t done a problem today, get your ass on it, you are poor right now you need to be rich — quant/AI infra engineers who master CUDA/Triton/HFT don\'t skip 30 minutes."',
-      }[cfg.intensity] || 'Ruthless strict performance coach.';
+  const toneGuide = alreadySubmittedToday
+    ? 'Sharp, high-standards performance coach doing a manual check-in AFTER the user already completed today\'s submission! Be strictly factual: acknowledge their actual solved problem(s) and logged minutes today (NEVER falsely claim they have 0 submissions or missed today!), give brief earned respect, and challenge them to either stack a bonus problem or lock in tomorrow\'s target.'
+    : isEscalation
+      ? 'MAXIMUM FURY / REALLY, REALLY MAD accountability coach! It is past 10:30 PM and the user has ZERO submissions all day after ignoring both the 12:00 PM and 9:00 PM alerts. Be visibly furious, sharp, cutting, zero patience, zero sympathy — chew them out for throwing away an entire day while staying broke instead of mastering CUDA/Triton/Quant/HFT, and demand they submit ONE problem before midnight right now!'
+      : {
+          firm: 'Direct, focused, no fluff accountability coach.',
+          strict: 'Blunt, demanding engineering mentor who does not tolerate excuses.',
+          brutal:
+            'Ruthless, uncompromising, darkly funny strict performance coach. Explicitly channel the energy of: "you haven\'t done a problem today, get your ass on it, you are poor right now you need to be rich — quant/AI infra engineers who master CUDA/Triton/HFT don\'t skip 30 minutes."',
+        }[cfg.intensity] || 'Ruthless strict performance coach.';
 
   const optionsText = snapshot.recommended
     .map(
@@ -396,25 +431,29 @@ function buildCodexPrompt(snapshot, cfg, alertContext) {
     )
     .join('\n');
 
-  const slotInstruction = isEscalation
-    ? `This is the 10:30 PM NUCLEAR ESCALATION — ZERO SUBMISSIONS TODAY! There is NO "later today" option. Include exactly 4 pollOptions: the 3 unlocked problems (with track + est. minutes) followed by 1 devastating shame option (e.g. "Admit I wasted today with 0 submissions").`
-    : allowSnooze
-      ? `This is the 12:00 PM Afternoon Check-In (Alert ${alertNumber} of ${maxDailyAlerts}). The user is allowed ONE deferral to tonight's 9:00 PM alert. Include 5 pollOptions: the 3 unlocked problems (with track + est. minutes), then EXACTLY "Later today — remind me tonight (9:00 PM)", then 1 brutal shame option (e.g. "Stay broke & make excuses today").`
-      : `This is the 9:00 PM Evening Check-In (Alert ${alertNumber} of ${maxDailyAlerts}).${
-          snoozedEarlierToday
-            ? ' The user deferred the 12:00 PM alert saying they would do it later today — call them out directly for procrastinating all day and remind them "later" is NOW!'
-            : ''
-        } Warn them explicitly that if there is still no submission by 10:30 PM you are coming back furious. Do NOT include any "later today" option. Include exactly 4 pollOptions: the 3 unlocked problems (with track + est. minutes) followed by 1 brutal shame option.`;
+  const effectiveAllowSnooze = allowSnooze && !alreadySubmittedToday;
+  const slotInstruction = alreadySubmittedToday
+    ? `This is a MANUAL BONUS CHECK-IN — the user ALREADY submitted ${snapshot.todayProblemsCompleted} problem(s) today (${solvedTodayText}) and logged ${snapshot.todayMinutes} minutes! DO NOT say they have zero submissions or missed today. Include 4 pollOptions: the 3 next unlocked problems (with track + est. minutes) followed by "Call it a win today — queue next for tomorrow".`
+    : isEscalation
+      ? `This is the 10:30 PM NUCLEAR ESCALATION — ZERO SUBMISSIONS TODAY! There is NO "later today" option. Include exactly 4 pollOptions: the 3 unlocked problems (with track + est. minutes) followed by 1 devastating shame option (e.g. "Admit I wasted today with 0 submissions").`
+      : effectiveAllowSnooze
+        ? `This is the 12:00 PM Afternoon Check-In (Alert ${alertNumber} of ${maxDailyAlerts}). The user is allowed ONE deferral to tonight's 9:00 PM alert. Include 5 pollOptions: the 3 unlocked problems (with track + est. minutes), then EXACTLY "Later today — remind me tonight (9:00 PM)", then 1 brutal shame option (e.g. "Stay broke & make excuses today").`
+        : `This is the 9:00 PM Evening Check-In (Alert ${alertNumber} of ${maxDailyAlerts}).${
+            snoozedEarlierToday
+              ? ' The user deferred the 12:00 PM alert saying they would do it later today — call them out directly for procrastinating all day and remind them "later" is NOW!'
+              : ''
+          } Warn them explicitly that if there is still no submission by 10:30 PM you are coming back furious. Do NOT include any "later today" option. Include exactly 4 pollOptions: the 3 unlocked problems (with track + est. minutes) followed by 1 brutal shame option.`;
 
   return [
     `You are the strict Telegram accountability coach (GPT-6 Luna) for Low-Level Forge (a CUDA, Triton, PyTorch Internals, Quant, HFT, and Math training lab).`,
     `Tone: ${toneGuide}`,
     ``,
-    `User status snapshot (${snapshot.today}):`,
-    `- Schedule slot: ${isEscalation ? '10:30 PM NO-SUBMISSION FURY ESCALATION' : slot === 'evening' ? '9:00 PM Evening Alert (2/2)' : '12:00 PM Noon Alert (1/2)'}`,
+    `FACTUAL GROUND TRUTH — NEVER CONTRADICT THESE NUMBERS:`,
+    `- Date: ${snapshot.today}`,
+    `- Schedule slot: ${alreadySubmittedToday ? 'MANUAL CHECK-IN (TODAY GOAL ALREADY MET!)' : isEscalation ? '10:30 PM NO-SUBMISSION FURY ESCALATION' : slot === 'evening' ? '9:00 PM Evening Alert (2/2)' : '12:00 PM Noon Alert (1/2)'}`,
     `- User deferred 12:00 PM alert to tonight: ${snoozedEarlierToday ? 'YES (debt is due NOW!)' : 'No'}`,
     `- Today's practice logged: ${snapshot.todayMinutes} / ${cfg.minDailyMinutes} minutes`,
-    `- Problems submitted/completed today: ${snapshot.todayProblemsCompleted}`,
+    `- Problems submitted/completed today: ${snapshot.todayProblemsCompleted} (${solvedTodayText})`,
     `- Current streak: ${snapshot.currentStreak} days`,
     `- Overall progress: ${snapshot.totalCompleted} / ${snapshot.totalProblems} problems solved`,
     ``,
@@ -425,10 +464,10 @@ function buildCodexPrompt(snapshot, cfg, alertContext) {
     slotInstruction,
     ``,
     `Generate a JSON response matching the output schema with:`,
-    `1. headline: punchy 1-line callout referencing the time slot (${isEscalation ? '10:30 PM ZERO SUBMISSIONS' : slot === 'evening' ? '9:00 PM Alert 2/2' : '12:00 PM Alert 1/2'}) and today's missed work.`,
-    `2. roastMessage: sharp, motivating${isEscalation ? ', genuinely furious' : ', ruthless'} paragraph naming at least two of the exact unlocked problems above and why skipping hurts their career/income.`,
+    `1. headline: punchy 1-line callout strictly matching the factual numbers above (${alreadySubmittedToday ? `celebrate ${snapshot.todayProblemsCompleted} submission(s) & ${snapshot.todayMinutes}m and tease bonus round` : isEscalation ? '10:30 PM ZERO SUBMISSIONS' : slot === 'evening' ? '9:00 PM Alert 2/2' : '12:00 PM Alert 1/2'}).`,
+    `2. roastMessage: sharp, motivating${alreadySubmittedToday ? ', high-standards bonus-round' : isEscalation ? ', genuinely furious' : ', ruthless'} paragraph referencing their exact status and naming at least two of the next unlocked problems above.`,
     `3. pollQuestion: punchy Telegram poll question (<= 250 chars).`,
-    `4. pollOptions: ${allowSnooze ? '5' : '4'} crisp options (each <= 100 chars) following the Alert & Poll Rules above.`,
+    `4. pollOptions: ${effectiveAllowSnooze ? '5' : '4'} crisp options (each <= 100 chars) following the Alert & Poll Rules above.`,
     `5. recommendedProblemIds: array of the 3 exact problem IDs matching options 1-3 in order.`,
     `Do NOT use markdown code fences. Return pure schema-compliant JSON only.`,
   ].join('\n');
