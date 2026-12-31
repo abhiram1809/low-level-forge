@@ -8,6 +8,9 @@ import type {
 import { EXTRA_GPU_SOCRATIC } from './socratic-extra-gpu.ts';
 import { EXTRA_SYS_SOCRATIC } from './socratic-extra-sys.ts';
 import { EXTRA_QUANT_HFT_SOCRATIC } from './socratic-extra-quant-hft.ts';
+import { EXTRA_TT_CUDA_SOCRATIC } from './socratic-extra-tt-cuda.ts';
+import { EXTRA_TT_TRITON_SOCRATIC } from './socratic-extra-tt-triton.ts';
+import { EXTRA_TT_PYTORCH_SOCRATIC } from './socratic-extra-tt-pytorch.ts';
 
 export const SOCRATIC_LEVEL_LABELS: Record<number, string> = {
   0: 'unaware',
@@ -4779,6 +4782,9 @@ export const SOCRATIC_BLUEPRINTS: Record<string, SocraticProblemBlueprint> = {
   ...EXTRA_GPU_SOCRATIC,
   ...EXTRA_SYS_SOCRATIC,
   ...EXTRA_QUANT_HFT_SOCRATIC,
+  ...EXTRA_TT_CUDA_SOCRATIC,
+  ...EXTRA_TT_TRITON_SOCRATIC,
+  ...EXTRA_TT_PYTORCH_SOCRATIC,
 };
 
 // ============================================================================
