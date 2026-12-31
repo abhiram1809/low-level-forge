@@ -23,7 +23,7 @@ npm run dev
 
 ---
 
-## Curriculum Progression (55 Built-In Problems + Custom Builder)
+## Curriculum Progression (70 Built-In Problems + Custom Builder)
 
 Problems are organized as a **5-tier Prerequisite DAG** so foundational primitives compound into frontier systems:
 
@@ -31,7 +31,7 @@ Problems are organized as a **5-tier Prerequisite DAG** so foundational primitiv
 | --- | --- | --- | --- |
 | **CUDA** | 15 | 1D Vector Add -> Fused Bias+GELU+Residual -> 2D/3D Halo Stencils -> Coalesced Transpose -> Warp Reduction & Cosine Sim -> Blelloch Scan -> Privatized Histogram -> Tiled GEMM -> `float4` RMSNorm -> Fused Softmax -> INT4 GEMV -> Blockwise FP8 GEMM -> Causal FlashAttention | `nvcc` (if installed) + Luna semantic simulator & SHA-256 cache |
 | **Triton** | 13 | Vector Add -> Stateless Philox Dropout -> Fused LayerNorm & Backward -> SRAM Softmax -> SwiGLU -> RoPE -> L2-Swizzled & Split-K MatMul -> Online Cross-Entropy -> FlashAttention -> PagedAttention -> Grouped MoE GEMM | `py_compile` + Luna semantic simulator & SHA-256 cache |
-| **PyTorch** | 11 | Strided Views -> Zero-Stride Broadcast & `im2col` Conv2d -> Custom Autograd RMSNorm -> Causal GQA -> Paged KV-Cache Ring -> Top-K MoE Router -> Gradient Checkpointing -> C++/ATen Dispatcher -> DeepSeek MLA -> Megatron Tensor-Parallel MLP & Ring All-Reduce | Local Python 3 unit test runner / static check |
+| **PyTorch** | 26 | Strided Views -> Zero-Stride Broadcast & `im2col` Conv2d -> Custom Autograd RMSNorm -> **4 Real-World PyTorch Debugging Labs** (Split-Batch Grad Accum, Validation Mode Leakage, Dead Residual Convs, Causal MHA Future Leakage) -> Beam Search & Top-k/Top-p Sampling -> Causal GQA -> Paged & Radix Prefix KV-Cache -> Speculative Decoding -> Continuous Batching, Chunked Prefill & Disaggregated Serving -> Group-Wise INT4 Quantization -> Prefill/Decode Roofline & TTFT/TPOT/ITL Telemetry -> Top-K & Expert-Parallel MoE -> Gradient Checkpointing -> C++/ATen Dispatcher -> DeepSeek MLA -> Megatron Tensor-Parallel MLP | Local Python 3 unit test runner / static check |
 | **Math** | 6 | LogSumExp -> Welford/Chan Variance -> Online Softmax -> Reverse Autodiff & JVPs -> Cholesky SPD -> Preconditioned Conjugate Gradient | Local Python 3 unit test runner |
 | **Quant** | 5 | Black-Scholes Greeks & IV -> Kelly & Markowitz Shrinkage -> Kalman Stat-Arb -> Antithetic Monte Carlo GBM -> Heston Stochastic Volatility MC | Local Python 3 & `g++ -O2 -std=c++20` |
 | **HFT** | 5 | Lock-Free SPSC Ring Buffer -> Intrusive Slab Pool Allocator -> Zero-Copy Big-Endian ITCH Parser -> L2/L3 LOB Matching Engine -> Microprice & Avellaneda-Stoikov Quoter | Local `g++ -O2 -std=c++20 -pthread` |
@@ -57,7 +57,7 @@ Every problem links to an interactive 3D visualizer with OrbitControls, animatio
 
 ## Jane Street Socratic Tutor (Built Into Every Problem)
 
-Translated from Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills) maieutic pedagogy, every single one of the **55 built-in problems** (plus synthesized blueprints for custom problems) includes a dedicated **Socratic Tutor** tab (**770** handcrafted domain probes total):
+Translated from Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills) maieutic pedagogy, every single one of the **70 built-in problems** (plus synthesized blueprints for custom problems) includes a dedicated **Socratic Tutor** tab (**980** handcrafted domain probes total):
 
 - **Diagnostic Placement (0–5):** 4 probing questions (one at a time, zero lecturing) establish your baseline per subskill.
 - **Unicode Skill Map (`█`/`░`):** Live 0–5 progress map (`0 unaware` → `4 independent` → `5 teach it / edge cases`), toggleable between `4/5` and `5/5` target mastery.

@@ -11,6 +11,9 @@ import { EXTRA_QUANT_HFT_SOCRATIC } from './socratic-extra-quant-hft.ts';
 import { EXTRA_TT_CUDA_SOCRATIC } from './socratic-extra-tt-cuda.ts';
 import { EXTRA_TT_TRITON_SOCRATIC } from './socratic-extra-tt-triton.ts';
 import { EXTRA_TT_PYTORCH_SOCRATIC } from './socratic-extra-tt-pytorch.ts';
+import { EXTRA_TT_PAYWALL_SERVING_SOCRATIC } from './socratic-extra-tt-paywall-serving.ts';
+import { EXTRA_TT_PAYWALL_QUANT_SOCRATIC } from './socratic-extra-tt-paywall-quant.ts';
+import { EXTRA_TT_PAYWALL_DEBUG_SOCRATIC } from './socratic-extra-tt-paywall-debug.ts';
 
 export const SOCRATIC_LEVEL_LABELS: Record<number, string> = {
   0: 'unaware',
@@ -4785,6 +4788,9 @@ export const SOCRATIC_BLUEPRINTS: Record<string, SocraticProblemBlueprint> = {
   ...EXTRA_TT_CUDA_SOCRATIC,
   ...EXTRA_TT_TRITON_SOCRATIC,
   ...EXTRA_TT_PYTORCH_SOCRATIC,
+  ...EXTRA_TT_PAYWALL_SERVING_SOCRATIC,
+  ...EXTRA_TT_PAYWALL_QUANT_SOCRATIC,
+  ...EXTRA_TT_PAYWALL_DEBUG_SOCRATIC,
 };
 
 // ============================================================================

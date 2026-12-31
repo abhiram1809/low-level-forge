@@ -5,6 +5,9 @@ import { EXTRA_QUANT_HFT_PROBLEMS } from './curriculum-extra-quant-hft.ts';
 import { EXTRA_TT_CUDA_PROBLEMS } from './curriculum-extra-tt-cuda.ts';
 import { EXTRA_TT_TRITON_PROBLEMS } from './curriculum-extra-tt-triton.ts';
 import { EXTRA_TT_PYTORCH_PROBLEMS } from './curriculum-extra-tt-pytorch.ts';
+import { EXTRA_TT_PAYWALL_SERVING_PROBLEMS } from './curriculum-extra-tt-paywall-serving.ts';
+import { EXTRA_TT_PAYWALL_QUANT_PROBLEMS } from './curriculum-extra-tt-paywall-quant.ts';
+import { EXTRA_TT_PAYWALL_DEBUG_PROBLEMS } from './curriculum-extra-tt-paywall-debug.ts';
 
 export const TRACK_META: Record<
   TrackId,
@@ -3023,6 +3026,9 @@ if (ob.best_bid().has_value() || ob.best_ask() != 98) return 12;
   ...EXTRA_TT_CUDA_PROBLEMS,
   ...EXTRA_TT_TRITON_PROBLEMS,
   ...EXTRA_TT_PYTORCH_PROBLEMS,
+  ...EXTRA_TT_PAYWALL_SERVING_PROBLEMS,
+  ...EXTRA_TT_PAYWALL_QUANT_PROBLEMS,
+  ...EXTRA_TT_PAYWALL_DEBUG_PROBLEMS,
 ];
 
 export function getProblemById(
