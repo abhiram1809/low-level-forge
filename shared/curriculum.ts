@@ -1,4 +1,7 @@
 import type { ProblemDefinition, TrackId } from './types.ts';
+import { EXTRA_GPU_PROBLEMS } from './curriculum-extra-gpu.ts';
+import { EXTRA_SYS_PROBLEMS } from './curriculum-extra-sys.ts';
+import { EXTRA_QUANT_HFT_PROBLEMS } from './curriculum-extra-quant-hft.ts';
 
 export const TRACK_META: Record<
   TrackId,
@@ -3011,6 +3014,9 @@ if (ob.best_bid().has_value() || ob.best_ask() != 98) return 12;
       math: 'Analyze Poisson arrival/cancel rates in the Cont-Stoikov-Talreja birth-death queueing model for mid-price transition probabilities.',
     },
   },
+  ...EXTRA_GPU_PROBLEMS,
+  ...EXTRA_SYS_PROBLEMS,
+  ...EXTRA_QUANT_HFT_PROBLEMS,
 ];
 
 export function getProblemById(

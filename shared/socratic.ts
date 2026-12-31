@@ -5,6 +5,9 @@ import type {
   SocraticSubskillSpec,
   SocraticSubskillState,
 } from './types.ts';
+import { EXTRA_GPU_SOCRATIC } from './socratic-extra-gpu.ts';
+import { EXTRA_SYS_SOCRATIC } from './socratic-extra-sys.ts';
+import { EXTRA_QUANT_HFT_SOCRATIC } from './socratic-extra-quant-hft.ts';
 
 export const SOCRATIC_LEVEL_LABELS: Record<number, string> = {
   0: 'unaware',
@@ -4773,6 +4776,9 @@ export const SOCRATIC_BLUEPRINTS: Record<string, SocraticProblemBlueprint> = {
       },
     ],
   },
+  ...EXTRA_GPU_SOCRATIC,
+  ...EXTRA_SYS_SOCRATIC,
+  ...EXTRA_QUANT_HFT_SOCRATIC,
 };
 
 // ============================================================================

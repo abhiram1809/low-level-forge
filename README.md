@@ -23,18 +23,18 @@ npm run dev
 
 ---
 
-## Curriculum Progression (19 Built-In Problems + Custom Builder)
+## Curriculum Progression (40 Built-In Problems + Custom Builder)
 
 Problems are organized as a **5-tier Prerequisite DAG** so foundational primitives compound into frontier systems:
 
-| Track | Examples | Local Execution / Verification |
-| --- | --- | --- |
-| **CUDA** (5) | 1D Vector Add -> Coalesced Transpose (Bank Conflicts) -> Warp `__shfl_down_sync` Reduction -> Tiled GEMM -> Online Fused Softmax | `nvcc` (if installed) + CUDA kernel static analyzer |
-| **Triton** (4) | `tl.program_id` Vector Add -> Row-Wise SRAM Softmax -> L2-Swizzled Tiled MatMul -> FlashAttention Forward | `py_compile` + Triton structural analyzer |
-| **PyTorch** (3) | Strided Memory & `as_strided` Views -> Custom `autograd.Function` RMSNorm -> C++/ATen Dispatcher Extension | Local Python 3 execution / static check |
-| **Math** (3) | LogSumExp Numerical Stability -> Single-Pass Online Softmax -> Reverse-Mode Autodiff & JVPs | Local Python 3 unit test runner |
-| **Quant** (2) | Black-Scholes Greeks & Newton-Raphson IV -> Antithetic Monte Carlo GBM Option Pricer | Local Python 3 & `g++ -O2 -std=c++20` |
-| **HFT** (2) | Cache-Line Aligned Lock-Free SPSC Ring Buffer -> L2/L3 Price-Time Priority Limit Order Book | Local `g++ -O2 -std=c++20 -pthread` |
+| Track | Count | Examples | Local Execution / Verification |
+| --- | --- | --- | --- |
+| **CUDA** | 10 | 1D Vector Add -> 2D Stencil -> Coalesced Transpose -> Warp Reduction -> Blelloch Scan -> Privatized Histogram -> Tiled GEMM -> Vectorized `float4` RMSNorm -> Fused Softmax -> INT4/INT8 Dequant GEMV | `nvcc` (if installed) + Luna semantic simulator & SHA-256 cache |
+| **Triton** | 8 | Vector Add -> Fused LayerNorm -> SRAM Softmax -> RoPE -> L2-Swizzled MatMul -> Online Cross-Entropy -> FlashAttention -> PagedAttention KV-Cache | `py_compile` + Luna semantic simulator & SHA-256 cache |
+| **PyTorch** | 6 | Strided Views -> Zero-Stride Broadcasting & Einsum -> Custom Autograd RMSNorm -> Paged KV-Cache Ring -> Gradient Checkpointing -> C++/ATen Dispatcher | Local Python 3 unit test runner / static check |
+| **Math** | 6 | LogSumExp -> Welford/Chan Variance -> Online Softmax -> Reverse Autodiff & JVPs -> Cholesky SPD -> Preconditioned Conjugate Gradient | Local Python 3 unit test runner |
+| **Quant** | 5 | Black-Scholes Greeks & IV -> Kelly & Markowitz Shrinkage -> Kalman Stat-Arb -> Antithetic Monte Carlo GBM -> Heston Stochastic Volatility MC | Local Python 3 & `g++ -O2 -std=c++20` |
+| **HFT** | 5 | Lock-Free SPSC Ring Buffer -> Intrusive Slab Pool Allocator -> Zero-Copy Big-Endian ITCH Parser -> L2/L3 LOB Matching Engine -> Microprice & Avellaneda-Stoikov Quoter | Local `g++ -O2 -std=c++20 -pthread` |
 
 You can expand the curriculum anytime via **+ Add Custom Problem** in the UI (including custom LaTeX formulas, 3D scene selection, prerequisites, and Quant/HFT/Math notes).
 
@@ -57,7 +57,7 @@ Every problem links to an interactive 3D visualizer with OrbitControls, animatio
 
 ## Jane Street Socratic Tutor (Built Into Every Problem)
 
-Translated from Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills) maieutic pedagogy, every single one of the **19 built-in problems** (plus synthesized blueprints for custom problems) includes a dedicated **Socratic Tutor** tab (`266` domain-specific probes total):
+Translated from Jane Street's [`socratic-tutor`](https://github.com/janestreet/agent_skills) maieutic pedagogy, every single one of the **40 built-in problems** (plus synthesized blueprints for custom problems) includes a dedicated **Socratic Tutor** tab (**560** handcrafted domain probes total):
 
 - **Diagnostic Placement (0–5):** 4 probing questions (one at a time, zero lecturing) establish your baseline per subskill.
 - **Unicode Skill Map (`█`/`░`):** Live 0–5 progress map (`0 unaware` → `4 independent` → `5 teach it / edge cases`), toggleable between `4/5` and `5/5` target mastery.
