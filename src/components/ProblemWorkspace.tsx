@@ -28,6 +28,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { CodeRunResult, ProblemDefinition, ProblemProgress } from '@shared/types';
+import { getLearningGuide } from '@shared/guides';
 import { Scene3DViewport } from '@/components/visualizer3d';
 import { CodeEditor, EditorThemePicker } from './CodeEditor';
 import {
@@ -36,6 +37,7 @@ import {
   saveStoredEditorTheme,
 } from './editorThemes';
 import { InteractiveLearningAnim } from './InteractiveLearningAnim';
+import { LearningGuideSection } from './LearningGuideSection';
 import { MathBlock } from './MathBlock';
 import { SocraticTutorPanel } from './SocraticTutorPanel';
 import {
@@ -318,6 +320,7 @@ export function ProblemWorkspace({
   const hasExtensions = Boolean(
     problem.extensions.quant || problem.extensions.hft || problem.extensions.math
   );
+  const learningGuide = useMemo(() => getLearningGuide(problem), [problem]);
 
   return (
     <div className="flex h-[calc(100vh-61px)] min-h-[640px] flex-col bg-[#07090f]">
@@ -468,10 +471,13 @@ export function ProblemWorkspace({
                   <h2 className="mt-1 text-lg font-bold text-slate-50">{problem.title}</h2>
                 </div>
 
-                {/* Problem Statement */}
+                {/* Human-Graspable Intuition ("Start With Real Life") + LeetCode-Style Worked Examples */}
+                <LearningGuideSection guide={learningGuide} track={problem.track} />
+
+                {/* Exact Specification / Problem Brief */}
                 <div className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-4 space-y-2">
                   <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-400">
-                    Problem Brief
+                    Exact Specification
                   </h3>
                   <p className="whitespace-pre-line text-[13px] leading-relaxed text-slate-200">
                     {problem.problemStatement}

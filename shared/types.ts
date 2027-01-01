@@ -55,6 +55,40 @@ export interface ProblemExtensions {
   math?: string;
 }
 
+export interface ProblemIntuition {
+  /** Sharp eye-opener headline, e.g. "Why Typing [33] Instead of [32] Makes a GPU 32× Faster" */
+  hookTitle: string;
+  /** 1-2 sentences naming the completely reasonable assumption a beginner naturally walks in with */
+  newbieAssumption: string;
+  /** 3-5 blunt, zero-assumption sentences explaining what the hardware / C / Python / math literally does underneath (no hidden prerequisites!) */
+  whatActuallyHappens: string;
+  /** Concrete Case A (Naive/Broken) vs Case B (The Trick) step-by-step number trace + the explicit payoff (speedup / memory / correctness) */
+  howTheTrickWorks: string;
+  /** 3-4 short plain-English steps summarizing what to implement before touching code */
+  mentalModelSteps: string[];
+}
+
+export interface ProblemWorkedExample {
+  /** e.g. "Example 1 — Core happy path" or "Example 2 — Edge case: uneven last micro-batch" */
+  title: string;
+  kind: 'core' | 'edge_case';
+  /** Clean LeetCode-style concrete Input block matching exact function/kernel arguments */
+  input: string;
+  /** Clean LeetCode-style concrete Output block matching exact return value / buffer */
+  output: string;
+  /** Crisp step-by-step reasoning showing why Input produces Output */
+  explanation: string;
+}
+
+export interface ProblemLearningGuide {
+  problemId: string;
+  intuition: ProblemIntuition;
+  /** 2-3 LeetCode-style examples (1 core + 1-2 tricky edge cases — deliberately leaving some hidden traps for the learner) */
+  examples: ProblemWorkedExample[];
+  /** 1 short teaser prompt nudging the learner to think about an unshown edge case */
+  thinkAbout: string;
+}
+
 export interface ProblemDefinition {
   id: string;
   slug: string;
